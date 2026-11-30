@@ -2,9 +2,11 @@
 
 namespace App\Services;
 
+use App\Models\AuditLog;
 use App\Models\Booking;
 use App\Models\Parking;
 use App\Models\ParkingSpace;
+use App\Models\SpaceBlock;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
@@ -39,60 +41,44 @@ class BookingService
         return [$start, $end];
     }
 
+    public static function cents(string $amount): int
+    {
+        [$rubles, $kopecks] = array_pad(explode('.', $amount), 2, '0');
+
+        return (int) $rubles * 100 + (int) str_pad($kopecks, 2, '0');
+    }
+
+    public static function money(int $cents): string
+    {
+        return sprintf('%d.%02d', intdiv($cents, 100), $cents % 100);
+    }
+
     public function price(string $hourlyRate, CarbonImmutable $start, CarbonImmutable $end): string
     {
-        [$whole, $fraction] = array_pad(explode('.', $hourlyRate), 2, '00');
-        $cents = ((int) $whole * 100) + (int) str_pad($fraction, 2, '0');
+        $cents = self::cents($hourlyRate);
         $minutes = (int) $start->diffInMinutes($end);
         $total = intdiv($cents * $minutes + 59, 60);
 
-        return intdiv($total, 100).'.'.str_pad((string) ($total % 100), 2, '0', STR_PAD_LEFT);
+        return self::money($total);
     }
 
     /** @param array<string, mixed> $data */
-    public function save(User $actor, array $data, ?Booking $existing = null): Booking
+    public function update(User $actor, Booking $existing, array $data): Booking
     {
-        if ($existing) {
-            Gate::forUser($actor)->authorize('manage-booking', $existing);
+        Gate::forUser($actor)->authorize('manage-booking', $existing);
+        if ($existing->reservation_id) {
+            throw ValidationException::withMessages(['booking' => 'Изменяйте всю заявку из её карточки']);
         }
-        Validator::make($data, [
-            'parking_space_id' => ['required', 'integer'],
-            'vehicle_id' => ['required', 'integer'],
-            'request_token' => ['required', 'uuid'],
-            'starts_at' => ['required', 'date_format:Y-m-d\TH:i'],
-            'ends_at' => ['required', 'date_format:Y-m-d\TH:i'],
-            'version' => $existing ? ['required', 'integer', 'min:1'] : ['nullable', 'integer'],
-        ])->validate();
-
         try {
-            return DB::transaction(function () use ($actor, $data, $existing) {
-                // Одинаковый порядок блокировок уменьшает риск взаимных блокировок.
-                $owner = User::whereKey($existing?->user_id ?? $actor->id)->lockForUpdate()->firstOrFail();
-                $fingerprint = hash('sha256', json_encode([
-                    (int) $data['parking_space_id'], (int) $data['vehicle_id'], $data['starts_at'], $data['ends_at'],
-                ]));
-
-                if (! $existing) {
-                    $previous = $owner->bookings()->where('request_token', $data['request_token'])->first();
-                    if ($previous) {
-                        if ($previous->request_fingerprint !== $fingerprint) {
-                            throw ValidationException::withMessages(['request_token' => 'Эта форма уже отправлена с другими данными. Откройте новую бронь']);
-                        }
-
-                        return $previous;
-                    }
+            return DB::transaction(function () use ($data, $existing) {
+                $owner = User::whereKey($existing->user_id)->lockForUpdate()->firstOrFail();
+                $booking = Booking::lockForUpdate()->findOrFail($existing->id);
+                if ($booking->status !== 'confirmed' || $booking->starts_at->lte(now())) {
+                    throw ValidationException::withMessages(['booking' => 'Изменить можно только будущую подтверждённую бронь']);
                 }
-
-                $booking = $existing ? Booking::whereKey($existing->id)->lockForUpdate()->firstOrFail() : new Booking;
-                if ($existing) {
-                    if ($booking->status !== 'confirmed' || $booking->starts_at->lte(now())) {
-                        throw ValidationException::withMessages(['booking' => 'Изменить можно только будущую подтверждённую бронь']);
-                    }
-                    if ($booking->version !== (int) $data['version']) {
-                        throw ValidationException::withMessages(['booking' => 'Бронь уже изменена. Обновите страницу']);
-                    }
+                if ($booking->version !== (int) $data['version']) {
+                    throw ValidationException::withMessages(['booking' => 'Бронь уже изменена. Обновите страницу']);
                 }
-
                 [$start, $end] = $this->period($data['starts_at'], $data['ends_at']);
                 $candidate = ParkingSpace::find($data['parking_space_id']);
                 if (! $candidate) {
@@ -107,13 +93,14 @@ class BookingService
                 if (! $space || ! $parking->is_active || ! $space->is_active) {
                     throw ValidationException::withMessages(['parking_space_id' => 'Место закрыто для новых бронирований']);
                 }
+                if (SpaceBlock::overlapping($start, $end)->where('parking_space_id', $space->id)->exists()) {
+                    throw ValidationException::withMessages(['parking_space_id' => 'Место закрыто на выбранный период']);
+                }
                 if ($space->is_accessible && $vehicle->accessibility_status !== 'approved') {
                     throw ValidationException::withMessages(['parking_space_id' => 'Для этого места нужен подтверждённый допуск автомобиля']);
                 }
 
-                $conflicts = Booking::where('status', 'confirmed')
-                    ->where('starts_at', '<', $end)->where('ends_at', '>', $start)
-                    ->when($booking->exists, fn ($query) => $query->where('id', '!=', $booking->id));
+                $conflicts = Booking::occupied($start, $end)->where('id', '!=', $booking->id);
                 if ((clone $conflicts)->where('parking_space_id', $space->id)->exists()) {
                     throw ValidationException::withMessages(['parking_space_id' => 'Это место уже занято в выбранный период. Выберите другое']);
                 }
@@ -130,12 +117,10 @@ class BookingService
                 $booking->hourly_rate = $space->hourly_rate;
                 $booking->total_price = $this->price($space->hourly_rate, $start, $end);
                 $booking->status = 'confirmed';
-                $booking->version = $existing ? $booking->version + 1 : 1;
-                if (! $existing) {
-                    $booking->request_token = $data['request_token'];
-                    $booking->request_fingerprint = $fingerprint;
-                }
+                $booking->version++;
+                $previousVersion = $booking->getOriginal('version');
                 $booking->save();
+                AuditLog::record('Изменение бронирования', $booking, (string) $previousVersion, (string) $booking->version);
 
                 return $booking;
             }, 3);
@@ -163,6 +148,8 @@ class BookingService
             $locked->cancelled_at = now();
             $locked->version++;
             $locked->save();
+            $locked->orders()->whereNotIn('status', ['done', 'cancelled'])->update(['status' => 'cancelled']);
+            AuditLog::record('Отмена бронирования', $locked, 'confirmed', 'cancelled');
         }, 3);
     }
 }

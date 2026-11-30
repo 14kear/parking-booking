@@ -1,7 +1,7 @@
 <?php
 
 use App\Models\User;
-use App\Services\BookingService;
+use App\Services\ReservationService;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Validation\ValidationException;
 
@@ -22,8 +22,8 @@ while (! file_exists($start)) {
     usleep(10000);
 }
 try {
-    app(BookingService::class)->save(User::findOrFail($data['user_id']), $data['booking']);
-    echo 'confirmed';
+    app(ReservationService::class)->create(User::findOrFail($data['user_id']), $data['booking'], 'worker');
+    echo 'held';
 } catch (ValidationException $error) {
     echo 'rejected';
 }

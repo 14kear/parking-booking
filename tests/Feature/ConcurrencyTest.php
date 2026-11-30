@@ -16,6 +16,7 @@ class ConcurrencyTest extends TestCase
     {
         $space = ParkingSpace::factory()->create();
         $vehicles = Vehicle::factory()->count(2)->create();
+        $others = ParkingSpace::factory()->count(2)->for($space->parking)->create();
         $directory = sys_get_temp_dir().'/parking-race-'.bin2hex(random_bytes(8));
         mkdir($directory, 0700);
         $processes = [];
@@ -28,7 +29,7 @@ class ConcurrencyTest extends TestCase
         ];
         try {
             foreach ($vehicles as $i => $vehicle) {
-                file_put_contents($directory.'/'.$i.'.json', json_encode(['user_id' => $vehicle->user_id, 'booking' => $this->bookingData($space, $vehicle)]));
+                file_put_contents($directory.'/'.$i.'.json', json_encode(['user_id' => $vehicle->user_id, 'booking' => $this->bookingData($space, $vehicle) + ['spaces' => [$others[$i]->id, $space->id]]]));
                 $process = new Process([PHP_BINARY, base_path('tests/Support/booking-worker.php'), $directory.'/'.$i.'.json', $directory.'/'.$i.'.ready', $directory.'/start'], base_path(), $environment);
                 $process->setTimeout(15);
                 $process->start();
@@ -49,8 +50,9 @@ class ConcurrencyTest extends TestCase
                 $outcomes[] = trim($process->getOutput());
             }
             sort($outcomes);
-            $this->assertSame(['confirmed', 'rejected'], $outcomes);
-            $this->assertDatabaseCount('bookings', 1);
+            $this->assertSame(['held', 'rejected'], $outcomes);
+            $this->assertDatabaseCount('reservations', 1);
+            $this->assertDatabaseCount('bookings', 2);
         } finally {
             foreach ($processes as $process) {
                 if ($process->isRunning()) {

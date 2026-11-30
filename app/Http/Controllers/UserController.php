@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\UserRequest;
+use App\Models\ServiceOrder;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -12,9 +13,14 @@ use Illuminate\View\View;
 
 class UserController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
-        return view('users.index', ['users' => User::withCount(['vehicles', 'bookings'])->orderBy('id')->paginate(20)]);
+        $query = User::withCount(['vehicles', 'bookings']);
+        if ($request->boolean('employees')) {
+            $query->where('role', 'employee');
+        }
+
+        return view('users.index', ['users' => $query->orderBy('id')->paginate(20)->withQueryString()]);
     }
 
     public function create(): View
@@ -39,11 +45,16 @@ class UserController extends Controller
     public function update(UserRequest $request, User $user): RedirectResponse
     {
         DB::transaction(function () use ($request, $user) {
-            DB::select('SELECT pg_advisory_xact_lock(?)', [738215]);
+            // Два администратора не должны одновременно снять роль друг у друга.
+            User::where('role', 'admin')->orderBy('id')->lockForUpdate()->get(['id']);
+            abort_unless($request->user()->fresh()?->role === 'admin', 403);
             $user = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
             $role = $request->validated('role');
             if ($user->role === 'admin' && $role !== 'admin' && User::where('role', 'admin')->count() <= 1) {
                 throw ValidationException::withMessages(['role' => 'В системе должен остаться хотя бы один администратор']);
+            }
+            if ($user->role === 'employee' && $role !== 'employee' && ServiceOrder::where('employee_id', $user->id)->whereNotIn('status', ['done', 'cancelled'])->exists()) {
+                throw ValidationException::withMessages(['role' => 'Сначала завершите или переназначьте задания сотрудника']);
             }
             $user->fill($request->safe()->only(['name', 'email']));
             $user->role = $role;
@@ -62,7 +73,9 @@ class UserController extends Controller
     public function destroy(Request $request, User $user): RedirectResponse
     {
         DB::transaction(function () use ($request, $user) {
-            DB::select('SELECT pg_advisory_xact_lock(?)', [738215]);
+            // Два администратора не должны одновременно снять роль друг у друга.
+            User::where('role', 'admin')->orderBy('id')->lockForUpdate()->get(['id']);
+            abort_unless($request->user()->fresh()?->role === 'admin', 403);
             $user = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
             if ($request->user()->id === $user->id) {
                 throw ValidationException::withMessages(['user' => 'Нельзя удалить собственный аккаунт']);
@@ -72,6 +85,9 @@ class UserController extends Controller
             }
             if ($user->vehicles()->exists() || $user->bookings()->exists()) {
                 throw ValidationException::withMessages(['user' => 'Пользователь связан с автомобилями или бронями. Сначала удалите зависимые записи']);
+            }
+            if (ServiceOrder::where('employee_id', $user->id)->exists()) {
+                throw ValidationException::withMessages(['user' => 'Сотрудник связан с историей заказов услуг']);
             }
             DB::table('sessions')->where('user_id', $user->id)->delete();
             $user->delete();

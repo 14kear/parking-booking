@@ -9,7 +9,7 @@
 }
 
 @layer components {
-    .card { @apply rounded-2xl border border-slate-200 bg-white p-5 sm:p-6; }
+    .card { @apply shadow-sm shadow-slate-200/50 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6; }
     .field { @apply min-h-11 w-full rounded-lg border border-slate-400 bg-white px-3 py-2 text-base outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100; }
     .label { @apply mb-2 block font-medium; }
     .btn { @apply inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50; }
@@ -17,4 +17,37 @@
     .btn-danger { @apply inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg px-4 py-2 text-red-700 hover:bg-red-50; }
     .badge { @apply inline-block rounded-md bg-slate-100 px-2 py-1 text-sm text-slate-700; }
     button:focus-visible, a:focus-visible { @apply outline-2 outline-offset-2 outline-blue-600; }
+}
+@layer components {
+ .shell { @apply mx-auto max-w-screen-2xl; }
+ .has-nav { @apply lg:grid lg:grid-cols-[14rem_minmax(0,1fr)]; }
+ .side { @apply flex flex-wrap gap-1 border-b border-slate-200 bg-white p-3 lg:block lg:min-h-dvh lg:border-r lg:border-b-0; }
+ .side a { @apply block rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-800; }
+ .nav-label { @apply hidden lg:block px-3 pt-6 pb-2 text-xs uppercase tracking-wider text-slate-500; }
+ .main-pane { @apply mx-auto min-w-0 w-full max-w-6xl space-y-5 p-4 md:p-8; }
+ .auth-pane { @apply flex flex-col items-center justify-center min-h-[80dvh]; }
+ .main-pane h1 { @apply text-3xl font-bold tracking-tight; }
+ .main-pane h2 { @apply text-xl font-semibold tracking-tight; }
+ .main-pane h3 { @apply text-base font-semibold; }
+ .brand { @apply text-xl font-bold tracking-tight text-blue-700; }
+ .text-link, summary { @apply cursor-pointer font-medium text-blue-700 hover:underline; }
+ .muted, .line small { @apply block text-sm text-slate-600; }
+ .row,.line { @apply flex flex-wrap items-center justify-between gap-3; }
+ .line { @apply border-b border-slate-100 py-4 last:border-0 break-words; }
+ .form-grid { @apply grid gap-4 sm:grid-cols-2; }
+ .notice { @apply rounded-xl bg-blue-50 px-4 py-3 text-blue-950 break-words; }
+ label:has(.field) { @apply block; }
+ .legend { @apply flex flex-wrap gap-2; }
+ .legend span { @apply rounded-md px-2 py-1 text-xs border; }
+ .map-scroll { @apply overflow-auto rounded-xl bg-slate-50 p-2; max-height:65vh; }
+ .space-map { display:grid; grid-template-columns:repeat(var(--cols),minmax(6.4rem,1fr)); gap:.5rem; }
+ .map-cell { @apply relative flex cursor-pointer flex-col gap-1 rounded-lg border bg-white p-2 text-xs focus-within:ring-2 focus-within:ring-blue-600; }
+ .map-cell strong { @apply text-base; } .map-cell input { @apply absolute top-2 right-2 accent-blue-700; }
+ [data-state="Свободно"] { @apply bg-emerald-50 text-emerald-950 border-emerald-300; }
+ [data-state="Выбрано"] { @apply bg-blue-700 text-white border-blue-900; }
+ [data-state="Временный резерв"] { @apply bg-amber-50 text-amber-950 border-amber-300; }
+ [data-state="Забронировано"] { @apply bg-indigo-50 text-indigo-950 border-indigo-300; }
+ [data-state="Занято"] { @apply bg-rose-50 text-rose-950 border-rose-300; }
+ [data-state="Недоступно"] { @apply bg-slate-200 text-slate-800 border-slate-400; }
+ [data-state="Специальное"] { @apply bg-cyan-50 text-cyan-900 border-cyan-400; }
 }

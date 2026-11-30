@@ -6,7 +6,6 @@ use App\Models\Booking;
 use App\Models\ParkingSpace;
 use App\Models\User;
 use App\Models\Vehicle;
-use App\Services\BookingService;
 use Tests\TestCase;
 
 class BookingTest extends TestCase
@@ -23,7 +22,8 @@ class BookingTest extends TestCase
         $this->assertSame($vehicle->user_id, $booking->user_id);
         $this->assertSame('101.01', $booking->hourly_rate);
         $this->assertSame('52.19', $booking->total_price);
-        $this->assertSame('confirmed', $booking->status);
+        $this->assertSame('held', $booking->status);
+        $this->assertSame('payment', $booking->reservation->state);
         $this->assertSame($data['starts_at'], $booking->starts_at->setTimezone(config('parking.timezone'))->format('Y-m-d\TH:i'));
         $this->get(route('bookings.show', $booking))->assertOk()->assertSee('52.19');
     }
@@ -33,7 +33,7 @@ class BookingTest extends TestCase
         $space = ParkingSpace::factory()->create();
         $first = Vehicle::factory()->create();
         $second = Vehicle::factory()->create();
-        app(BookingService::class)->save($first->user, $this->bookingData($space, $first));
+        Booking::factory()->create(['parking_space_id' => $space->id, 'vehicle_id' => $first->id]);
         $data = $this->bookingData($space, $second);
         $this->actingAs($second->user)->post(route('bookings.store'), $data)->assertSessionHasErrors('parking_space_id');
         $data['starts_at'] = $data['ends_at'];
@@ -45,7 +45,7 @@ class BookingTest extends TestCase
     public function test_same_vehicle_cannot_book_different_spaces_at_the_same_time(): void
     {
         $vehicle = Vehicle::factory()->create();
-        app(BookingService::class)->save($vehicle->user, $this->bookingData(ParkingSpace::factory()->create(), $vehicle));
+        Booking::factory()->create(['vehicle_id' => $vehicle->id]);
         $this->actingAs($vehicle->user)->post(route('bookings.store'), $this->bookingData(ParkingSpace::factory()->create(), $vehicle))->assertSessionHasErrors('vehicle_id');
         $this->assertDatabaseCount('bookings', 1);
     }
@@ -110,7 +110,7 @@ class BookingTest extends TestCase
         $vehicle = Vehicle::factory()->create();
         $space = ParkingSpace::factory()->create();
         $data = $this->bookingData($space, $vehicle);
-        $booking = app(BookingService::class)->save($vehicle->user, $data);
+        $booking = Booking::factory()->create(['parking_space_id' => $space->id, 'vehicle_id' => $vehicle->id]);
         $data['version'] = 1;
         $this->actingAs($vehicle->user)->put(route('bookings.update', $booking), $data)->assertSessionHasNoErrors();
         $this->assertSame(2, $booking->fresh()->version);
@@ -122,7 +122,7 @@ class BookingTest extends TestCase
     {
         $vehicle = Vehicle::factory()->create();
         $space = ParkingSpace::factory()->create();
-        $booking = app(BookingService::class)->save($vehicle->user, $this->bookingData($space, $vehicle));
+        $booking = Booking::factory()->create(['parking_space_id' => $space->id, 'vehicle_id' => $vehicle->id]);
         $this->actingAs($vehicle->user)->patch(route('bookings.cancel', $booking))->assertSessionHasNoErrors();
         $this->patch(route('bookings.cancel', $booking))->assertSessionHasNoErrors();
         $this->assertSame('cancelled', $booking->fresh()->status);

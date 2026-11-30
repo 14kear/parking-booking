@@ -28,6 +28,7 @@ class VehicleRequest extends FormRequest
             'plate' => ['required', 'string', 'min:3', 'max:20', 'regex:/^[A-ZА-ЯЁ0-9]+$/u', Rule::unique('vehicles')->where('user_id', $ownerId)->ignore($this->route('vehicle'))],
             'brand' => ['required', 'string', 'max:80'],
             'model' => ['required', 'string', 'max:80'],
+            'proof' => ['nullable', 'image', 'mimes:jpeg,png,webp', 'max:4096', 'dimensions:max_width=5000,max_height=5000'],
             'accessibility_requested' => ['required', 'boolean'],
         ];
     }

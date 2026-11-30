@@ -8,6 +8,8 @@ use App\Models\ParkingSpace;
 use App\Models\User;
 use App\Models\Vehicle;
 use Database\Seeders\DemoSeeder;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class AccessAndCrudTest extends TestCase
@@ -104,6 +106,8 @@ class AccessAndCrudTest extends TestCase
         $this->get(route('vehicles.create'))->assertOk();
         $this->get(route('vehicles.index'))->assertOk()->assertDontSee($other->plate);
         $data = ['plate' => 'а 123 аа-777', 'brand' => 'Lada', 'model' => 'Vesta', 'accessibility_requested' => 1, 'accessibility_status' => 'approved', 'user_id' => $other->user_id];
+        Storage::fake('local');
+        $data['proof'] = UploadedFile::fake()->image('car.jpg');
         $this->post(route('vehicles.store'), $data)->assertSessionHasNoErrors();
         $vehicle = $user->vehicles()->firstOrFail();
         $this->assertSame('A123AA777', $vehicle->plate);
@@ -131,7 +135,7 @@ class AccessAndCrudTest extends TestCase
         $this->delete(route('users.destroy', $booking->user))->assertSessionHasErrors('user');
         $this->put(route('parkings.spaces.update', [$space->parking, $space]), [
             'number' => $space->number, 'floor' => 0, 'hourly_rate' => 250, 'is_accessible' => 0, 'is_active' => 0,
-        ])->assertSessionHasNoErrors();
+        ])->assertSessionHasErrors('is_active');
         $this->assertSame('confirmed', $booking->fresh()->status);
         $this->assertSame('120.00', $booking->fresh()->hourly_rate);
         $empty = ParkingSpace::factory()->create();

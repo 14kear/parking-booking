@@ -3,11 +3,11 @@
 namespace Tests\Feature;
 
 use App\Livewire\BookingForm;
+use App\Livewire\ParkingMap;
 use App\Models\Booking;
 use App\Models\ParkingSpace;
 use App\Models\User;
 use App\Models\Vehicle;
-use App\Services\BookingService;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -20,10 +20,10 @@ class BookingFormTest extends TestCase
         $accessible = ParkingSpace::factory()->create(['parking_id' => $space->parking_id, 'number' => 'ACCESS', 'is_accessible' => true]);
         $busy = ParkingSpace::factory()->create(['parking_id' => $space->parking_id, 'number' => 'BUSY']);
         $otherVehicle = Vehicle::factory()->create();
-        app(BookingService::class)->save($otherVehicle->user, $this->bookingData($busy, $otherVehicle));
+        Booking::factory()->create(['parking_space_id' => $busy->id, 'vehicle_id' => $otherVehicle->id]);
         $data = $this->bookingData($space, $vehicle);
         $this->actingAs($vehicle->user);
-        $this->get(route('bookings.create'))->assertOk()->assertSeeLivewire(BookingForm::class);
+        $this->get(route('map', $space->parking))->assertOk()->assertSeeLivewire(ParkingMap::class);
         $form = Livewire::test(BookingForm::class)
             ->set('parkingId', (string) $space->parking_id)->set('vehicleId', (string) $vehicle->id)
             ->set('startsAt', $data['starts_at'])->set('endsAt', $data['ends_at'])

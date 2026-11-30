@@ -82,7 +82,7 @@ class AuthController extends Controller
 
         $request->session()->regenerate();
 
-        return to_route('parkings.index')->with('success', 'Вы успешно вошли в аккаунт.');
+        return to_route('home')->with('success', 'Вы успешно вошли в аккаунт.');
     }
 
     public function logout(Request $request): RedirectResponse

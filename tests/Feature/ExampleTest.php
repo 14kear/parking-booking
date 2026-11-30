@@ -6,10 +6,11 @@ use Tests\TestCase;
 
 class ExampleTest extends TestCase
 {
-    public function test_guest_is_redirected_to_login(): void
+    public function test_guest_can_browse_but_personal_pages_require_login(): void
     {
-        $this->get('/')->assertRedirectToRoute('login');
-        $this->get('/parkings')->assertRedirectToRoute('login');
+        $this->get('/')->assertRedirectToRoute('parkings.index');
+        $this->get('/parkings')->assertOk();
+        $this->get('/vehicles')->assertRedirectToRoute('login');
         $this->get('/login')->assertOk()->assertSee('Вход в аккаунт');
     }
 }

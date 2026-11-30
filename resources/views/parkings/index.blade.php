@@ -13,7 +13,9 @@
             </div>
             <button class="btn-secondary">Показать</button>
         </form>
-        @can('manage-parkings')<a href="{{ route('parkings.create') }}" class="btn">Добавить парковку</a>@endcan
+        @can('manage-parkings')
+            <a href="{{ route('parkings.create') }}" class="btn">Добавить парковку</a>
+        @endcan
     </div>
     <div class="grid gap-5 md:grid-cols-2">
         @forelse ($parkings as $parking)
@@ -23,14 +25,22 @@
                     <span class="badge">{{ \App\Models\Parking::TYPES[$parking->type] }}</span>
                 </div>
                 <p class="text-slate-600">{{ $parking->address }}</p>
-                <p>{{ $parking->spaces_count }} мест · из них {{ $parking->accessible_spaces_count }} для людей с инвалидностью</p>
-                <p class="text-sm {{ $parking->is_active ? 'text-green-800' : 'text-red-800' }}">{{ $parking->is_active ? 'Открыта для бронирования' : 'Закрыта для новых бронирований' }}</p>
+                <p>{{ $parking->spaces_count }} мест · из них {{ $parking->accessible_spaces_count }} для людей с
+                    инвалидностью</p>
+                <p class="text-sm {{ $parking->is_active ? 'text-green-800' : 'text-red-800' }}">
+                    {{ $parking->is_active ? 'Открыта для бронирования' : 'Закрыта для новых бронирований' }}</p>
                 <div class="mt-auto flex flex-wrap gap-3">
-                    @if ($parking->is_active)<a href="{{ route('bookings.create', ['parking' => $parking->id]) }}" class="btn">Забронировать</a>@endif
-                    <a href="{{ route('parkings.spaces.index', $parking) }}" class="btn-secondary">Места</a>
-                    @can('manage-parkings')<a href="{{ route('parkings.edit', $parking) }}" class="btn-secondary">Изменить</a>@endcan
+                    @if ($parking->is_active)
+                        <a href="{{ route('map', $parking) }}" class="btn">Выбрать на карте</a>
+                    @endif
+                    @auth <a href="{{ route('parkings.spaces.index', $parking) }}" class="btn-secondary">Места</a>
+                    @endauth
+                    @can('manage-parkings')
+                        <a href="{{ route('parkings.edit', $parking) }}" class="btn-secondary">Изменить</a>
+                    @endcan
                     @can('delete-parkings')
-                        <form method="POST" action="{{ route('parkings.destroy', $parking) }}" onsubmit="return confirm('Удалить парковку?')">
+                        <form method="POST" action="{{ route('parkings.destroy', $parking) }}"
+                            onsubmit="return confirm('Удалить парковку?')">
                             @csrf @method('DELETE')<button class="btn-danger">Удалить</button>
                         </form>
                     @endcan

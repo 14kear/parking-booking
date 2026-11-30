@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Booking extends Model
 {
@@ -20,6 +21,21 @@ class Booking extends Model
             'total_price' => 'decimal:2',
             'version' => 'integer',
         ];
+    }
+
+    public function reservation(): BelongsTo
+    {
+        return $this->belongsTo(Reservation::class);
+    }
+
+    public function orders(): HasMany
+    {
+        return $this->hasMany(ServiceOrder::class);
+    }
+
+    public function scopeOccupied($query, $start, $end)
+    {
+        return $query->whereIn('status', ['confirmed', 'held'])->where('starts_at', '<', $end)->where('ends_at', '>', $start);
     }
 
     public function user(): BelongsTo
@@ -39,6 +55,9 @@ class Booking extends Model
 
     public function statusLabel(): string
     {
+        if ($this->reservation_id) {
+            return $this->reservation->label();
+        }
         if ($this->status === 'cancelled') {
             return 'Отменена';
         }

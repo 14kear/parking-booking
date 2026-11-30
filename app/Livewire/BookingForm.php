@@ -4,6 +4,7 @@ namespace App\Livewire;
 
 use App\Models\Booking;
 use App\Models\Parking;
+use App\Models\SpaceBlock;
 use App\Services\BookingService;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
@@ -76,17 +77,16 @@ class BookingForm extends Component
         try {
             [$start, $end] = $service->period($this->startsAt, $this->endsAt);
             if ($parking && $vehicle) {
-                $vehicleBusy = $vehicle->bookings()->where('status', 'confirmed')
-                    ->where('starts_at', '<', $end)->where('ends_at', '>', $start)
+                $vehicleBusy = $vehicle->bookings()->occupied($start, $end)
                     ->when($booking, fn ($query) => $query->where('id', '!=', $booking->id))->exists();
                 if ($vehicleBusy) {
                     $periodError = 'У автомобиля уже есть бронь на это время';
                 } else {
                     $spaces = $parking->spaces()->where('is_active', true)
                         ->when($vehicle->accessibility_status !== 'approved', fn ($query) => $query->where('is_accessible', false))
+                        ->whereNotIn('parking_spaces.id', SpaceBlock::overlapping($start, $end)->select('parking_space_id'))
                         ->when($this->accessibleOnly, fn ($query) => $query->where('is_accessible', true))
-                        ->whereDoesntHave('bookings', fn ($query) => $query->where('status', 'confirmed')
-                            ->where('starts_at', '<', $end)->where('ends_at', '>', $start)
+                        ->whereDoesntHave('bookings', fn ($query) => $query->occupied($start, $end)
                             ->when($booking, fn ($query) => $query->where('id', '!=', $booking->id)))
                         ->orderBy('floor')->orderBy('number')->get();
                     if ($selected = $spaces->firstWhere('id', $this->parkingSpaceId)) {

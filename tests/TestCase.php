@@ -5,13 +5,17 @@ namespace Tests;
 use App\Models\ParkingSpace;
 use App\Models\Vehicle;
 use Illuminate\Foundation\Application;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Str;
 
 abstract class TestCase extends BaseTestCase
 {
-    use DatabaseMigrations;
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // createApplication() уже проверил имя отдельной тестовой базы.
+        $this->artisan('migrate:fresh')->assertSuccessful();
+    }
 
     public function createApplication(): Application
     {
