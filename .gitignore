@@ -5,8 +5,6 @@
 .env.production
 .phpactor.json
 .phpunit.result.cache
-/.codex
-/.cursor/
 /.idea
 /.nova
 /.phpunit.cache
@@ -30,9 +28,3 @@ Thumbs.db
 !.env.example
 .local-admin.txt
 /database/*.sqlite*
-/.agents/
-/.claude/
-/.mcp.json
-/AGENTS.md
-/CLAUDE.md
-/boost.json

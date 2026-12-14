@@ -26,28 +26,26 @@ class AuthController extends Controller
     {
         $this->normalizeEmail($request);
 
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'email' => [
-                'required',
-                'string',
-                'email',
-                'max:255',
-                Rule::unique('users', 'email'),
+        $data = $request->validate(
+            [
+                'name' => ['required', 'string', 'max:255'],
+                'email' => ['required', 'string', 'email', 'max:255', Rule::unique('users', 'email')],
+                'password' => ['required', 'string', 'min:8', new PasswordLength, 'confirmed'],
             ],
-            'password' => ['required', 'string', 'min:8', new PasswordLength, 'confirmed'],
-        ], [
-            'required' => 'Заполните поле «:attribute».',
-            'email' => 'Введите корректный email.',
-            'unique' => 'Пользователь с таким email уже существует.',
-            'min' => 'Поле «:attribute» должно содержать не менее :min символов.',
-            'max' => 'Поле «:attribute» должно содержать не более :max символов.',
-            'confirmed' => 'Пароли не совпадают.',
-        ], [
-            'name' => 'Имя',
-            'email' => 'Email',
-            'password' => 'Пароль',
-        ]);
+            [
+                'required' => 'Заполните поле «:attribute».',
+                'email' => 'Введите корректный email.',
+                'unique' => 'Пользователь с таким email уже существует.',
+                'min' => 'Поле «:attribute» должно содержать не менее :min символов.',
+                'max' => 'Поле «:attribute» должно содержать не более :max символов.',
+                'confirmed' => 'Пароли не совпадают.',
+            ],
+            [
+                'name' => 'Имя',
+                'email' => 'Email',
+                'password' => 'Пароль',
+            ],
+        );
 
         $user = new User($data);
         $user->role = 'client';
@@ -63,21 +61,27 @@ class AuthController extends Controller
     {
         $this->normalizeEmail($request);
 
-        $credentials = $request->validate([
-            'email' => ['required', 'string', 'email'],
-            'password' => ['required', 'string', new PasswordLength],
-        ], [
-            'required' => 'Заполните поле ":attribute".',
-            'email' => 'Введите корректный email.',
-        ], [
-            'email' => 'Email',
-            'password' => 'Пароль',
-        ]);
+        $credentials = $request->validate(
+            [
+                'email' => ['required', 'string', 'email'],
+                'password' => ['required', 'string', new PasswordLength],
+            ],
+            [
+                'required' => 'Заполните поле ":attribute".',
+                'email' => 'Введите корректный email.',
+            ],
+            [
+                'email' => 'Email',
+                'password' => 'Пароль',
+            ],
+        );
 
         if (! Auth::attempt($credentials)) {
-            return back()->withErrors([
-                'email' => 'Неверный email или пароль.',
-            ])->onlyInput('email');
+            return back()
+                ->withErrors([
+                    'email' => 'Неверный email или пароль.',
+                ])
+                ->onlyInput('email');
         }
 
         $request->session()->regenerate();

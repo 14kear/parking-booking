@@ -44,9 +44,20 @@ class BookingForm extends Component
             $this->version = (int) old('version', $booking->version);
         }
         $start = now(config('parking.timezone'))->addHour()->startOfHour();
-        $this->startsAt = old('starts_at', $booking?->starts_at?->setTimezone(config('parking.timezone'))->format('Y-m-d\TH:i') ?? $start->format('Y-m-d\TH:i'));
-        $this->endsAt = old('ends_at', $booking?->ends_at?->setTimezone(config('parking.timezone'))->format('Y-m-d\TH:i') ?? $start->addHour()->format('Y-m-d\TH:i'));
-        $this->parkingId = (string) old('parking_id', $booking?->parkingSpace?->parking_id ?? request('parking', ''));
+        $this->startsAt = old(
+            'starts_at',
+            $booking?->starts_at?->setTimezone(config('parking.timezone'))->format('Y-m-d\TH:i') ??
+                $start->format('Y-m-d\TH:i'),
+        );
+        $this->endsAt = old(
+            'ends_at',
+            $booking?->ends_at?->setTimezone(config('parking.timezone'))->format('Y-m-d\TH:i') ??
+                $start->addHour()->format('Y-m-d\TH:i'),
+        );
+        $this->parkingId = (string) old(
+            'parking_id',
+            $booking?->parkingSpace?->parking_id ?? request('parking', ''),
+        );
         $this->vehicleId = (string) old('vehicle_id', $booking?->vehicle_id ?? '');
         $this->parkingSpaceId = (string) old('parking_space_id', $booking?->parking_space_id ?? '');
         $this->requestToken = old('request_token', (string) Str::uuid());
@@ -77,18 +88,35 @@ class BookingForm extends Component
         try {
             [$start, $end] = $service->period($this->startsAt, $this->endsAt);
             if ($parking && $vehicle) {
-                $vehicleBusy = $vehicle->bookings()->occupied($start, $end)
-                    ->when($booking, fn ($query) => $query->where('id', '!=', $booking->id))->exists();
+                $vehicleBusy = $vehicle
+                    ->bookings()
+                    ->occupied($start, $end)
+                    ->when($booking, fn ($query) => $query->where('id', '!=', $booking->id))
+                    ->exists();
                 if ($vehicleBusy) {
                     $periodError = 'У автомобиля уже есть бронь на это время';
                 } else {
-                    $spaces = $parking->spaces()->where('is_active', true)
-                        ->when($vehicle->accessibility_status !== 'approved', fn ($query) => $query->where('is_accessible', false))
-                        ->whereNotIn('parking_spaces.id', SpaceBlock::overlapping($start, $end)->select('parking_space_id'))
+                    $spaces = $parking
+                        ->spaces()
+                        ->where('is_active', true)
+                        ->when(
+                            $vehicle->accessibility_status !== 'approved',
+                            fn ($query) => $query->where('is_accessible', false),
+                        )
+                        ->whereNotIn(
+                            'parking_spaces.id',
+                            SpaceBlock::overlapping($start, $end)->select('parking_space_id'),
+                        )
                         ->when($this->accessibleOnly, fn ($query) => $query->where('is_accessible', true))
-                        ->whereDoesntHave('bookings', fn ($query) => $query->occupied($start, $end)
-                            ->when($booking, fn ($query) => $query->where('id', '!=', $booking->id)))
-                        ->orderBy('floor')->orderBy('number')->get();
+                        ->whereDoesntHave(
+                            'bookings',
+                            fn ($query) => $query
+                                ->occupied($start, $end)
+                                ->when($booking, fn ($query) => $query->where('id', '!=', $booking->id)),
+                        )
+                        ->orderBy('floor')
+                        ->orderBy('number')
+                        ->get();
                     if ($selected = $spaces->firstWhere('id', $this->parkingSpaceId)) {
                         $total = $service->price($selected->hourly_rate, $start, $end);
                     }
@@ -98,6 +126,9 @@ class BookingForm extends Component
             $periodError = collect($error->errors())->flatten()->first();
         }
 
-        return view('livewire.booking-form', compact('booking', 'owner', 'vehicles', 'vehicle', 'parkings', 'spaces', 'periodError', 'total'));
+        return view(
+            'livewire.booking-form',
+            compact('booking', 'owner', 'vehicles', 'vehicle', 'parkings', 'spaces', 'periodError', 'total'),
+        );
     }
 }

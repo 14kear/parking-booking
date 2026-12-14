@@ -22,15 +22,39 @@ class ConcurrencyTest extends TestCase
         $processes = [];
         $database = config('database.connections.pgsql');
         $environment = [
-            'APP_ENV' => 'testing', 'DB_CONNECTION' => 'pgsql', 'DB_DATABASE' => 'parking_test', 'DB_URL' => '',
-            'DB_HOST' => $database['host'], 'DB_PORT' => (string) $database['port'],
-            'DB_USERNAME' => $database['username'], 'DB_PASSWORD' => $database['password'],
-            'CACHE_STORE' => 'array', 'SESSION_DRIVER' => 'array',
+            'APP_ENV' => 'testing',
+            'DB_CONNECTION' => 'pgsql',
+            'DB_DATABASE' => 'parking_test',
+            'DB_URL' => '',
+            'DB_HOST' => $database['host'],
+            'DB_PORT' => (string) $database['port'],
+            'DB_USERNAME' => $database['username'],
+            'DB_PASSWORD' => $database['password'],
+            'CACHE_STORE' => 'array',
+            'SESSION_DRIVER' => 'array',
         ];
         try {
             foreach ($vehicles as $i => $vehicle) {
-                file_put_contents($directory.'/'.$i.'.json', json_encode(['user_id' => $vehicle->user_id, 'booking' => $this->bookingData($space, $vehicle) + ['spaces' => [$others[$i]->id, $space->id]]]));
-                $process = new Process([PHP_BINARY, base_path('tests/Support/booking-worker.php'), $directory.'/'.$i.'.json', $directory.'/'.$i.'.ready', $directory.'/start'], base_path(), $environment);
+                file_put_contents(
+                    $directory.'/'.$i.'.json',
+                    json_encode([
+                        'user_id' => $vehicle->user_id,
+                        'booking' => $this->bookingData($space, $vehicle) + [
+                            'spaces' => [$others[$i]->id, $space->id],
+                        ],
+                    ]),
+                );
+                $process = new Process(
+                    [
+                        PHP_BINARY,
+                        base_path('tests/Support/booking-worker.php'),
+                        $directory.'/'.$i.'.json',
+                        $directory.'/'.$i.'.ready',
+                        $directory.'/start',
+                    ],
+                    base_path(),
+                    $environment,
+                );
                 $process->setTimeout(15);
                 $process->start();
                 $processes[] = $process;
@@ -38,7 +62,10 @@ class ConcurrencyTest extends TestCase
             $deadline = microtime(true) + 10;
             while (! file_exists($directory.'/0.ready') || ! file_exists($directory.'/1.ready')) {
                 if (microtime(true) > $deadline) {
-                    $this->fail('Workers не запустились: '.implode(' ', array_map(fn ($process) => $process->getErrorOutput(), $processes)));
+                    $this->fail(
+                        'Workers не запустились: '.
+                            implode(' ', array_map(fn ($process) => $process->getErrorOutput(), $processes)),
+                    );
                 }
                 usleep(10000);
             }

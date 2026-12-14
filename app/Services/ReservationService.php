@@ -29,16 +29,23 @@ class ReservationService
 
     public function expire(): void
     {
-        Reservation::whereIn('state', Reservation::WAITING)->where('expires_at', '<=', now())->select('id')->chunkById(100, function ($rows) {
-            foreach ($rows as $row) {
-                DB::transaction(function () use ($row) {
-                    $reservation = Reservation::lockForUpdate()->find($row->id);
-                    if ($reservation && in_array($reservation->state, Reservation::WAITING, true) && $reservation->expires_at->lte(now())) {
-                        $this->release($reservation, 'expired');
-                    }
-                }, 3);
-            }
-        });
+        Reservation::whereIn('state', Reservation::WAITING)
+            ->where('expires_at', '<=', now())
+            ->select('id')
+            ->chunkById(100, function ($rows) {
+                foreach ($rows as $row) {
+                    DB::transaction(function () use ($row) {
+                        $reservation = Reservation::lockForUpdate()->find($row->id);
+                        if (
+                            $reservation &&
+                            in_array($reservation->state, Reservation::WAITING, true) &&
+                            $reservation->expires_at->lte(now())
+                        ) {
+                            $this->release($reservation, 'expired');
+                        }
+                    }, 3);
+                }
+            });
     }
 
     private function reject(string $key, string $message): never
@@ -53,11 +60,22 @@ class ReservationService
         $ids = array_map('intval', $data['spaces'] ?? [$data['parking_space_id']]);
         sort($ids);
         $key = hash('sha256', ($user ? 'user'.$user->id : 'guest'.$sessionKey).$data['request_token']);
-        $fingerprint = hash('sha256', json_encode([
-            $ids, $start, $end, $data['vehicle_id'] ?? null, $data['vehicles'] ?? [],
-            $data['guest_name'] ?? null, $data['guest_phone'] ?? null, $data['services'] ?? [],
-            $data['comment'] ?? null, $data['desired_at'] ?? null, $data['service_space'] ?? null,
-        ]));
+        $fingerprint = hash(
+            'sha256',
+            json_encode([
+                $ids,
+                $start,
+                $end,
+                $data['vehicle_id'] ?? null,
+                $data['vehicles'] ?? [],
+                $data['guest_name'] ?? null,
+                $data['guest_phone'] ?? null,
+                $data['services'] ?? [],
+                $data['comment'] ?? null,
+                $data['desired_at'] ?? null,
+                $data['service_space'] ?? null,
+            ]),
+        );
         try {
             return DB::transaction(function () use ($user, $data, $ids, $key, $fingerprint, $start, $end) {
                 if ($user) {
@@ -65,7 +83,11 @@ class ReservationService
                 }
                 $parkingId = ParkingSpace::whereKey($ids[0])->value('parking_id');
                 $parking = Parking::lockForUpdate()->find($parkingId);
-                if (! $parking || ! $parking->is_active || (isset($data['parking_id']) && $parking->id != (int) $data['parking_id'])) {
+                if (
+                    ! $parking ||
+                    ! $parking->is_active ||
+                    (isset($data['parking_id']) && $parking->id != (int) $data['parking_id'])
+                ) {
                     $this->reject('parking_space_id', 'Выберите открытую парковку');
                 }
                 if ($previous = Reservation::where('request_key', $key)->first()) {
@@ -78,7 +100,9 @@ class ReservationService
                 $spaces = $this->availableSpaces($parking, $ids, $start, $end);
                 $primary = $spaces->firstWhere('is_accessible', true) ?? $spaces->first();
                 $vehicles = $this->vehiclesForSpaces($user, $data, $primary, $spaces);
-                if (Booking::occupied($start, $end)->whereIn('vehicle_id', $vehicles->pluck('id'))->exists()) {
+                if (
+                    Booking::occupied($start, $end)->whereIn('vehicle_id', $vehicles->pluck('id'))->exists()
+                ) {
                     $this->reject('vehicle_id', 'У автомобиля есть бронь на это время');
                 }
                 $review = $this->needsReview($spaces, $vehicles, $data['proof'] ?? null, $primary);
@@ -86,11 +110,17 @@ class ReservationService
                 $discount = $user?->discountFor($settings) ?? 0;
                 $prices = [];
                 foreach ($spaces as $space) {
-                    $prices[$space->id] = BookingService::cents($this->bookingService->price($space->hourly_rate, $start, $end));
+                    $prices[$space->id] = BookingService::cents(
+                        $this->bookingService->price($space->hourly_rate, $start, $end),
+                    );
                 }
                 $base = array_sum($prices);
                 $saving = intdiv($base * $discount + 50, 100);
-                $services = AdditionalService::where('active', true)->whereKey($data['services'] ?? [])->orderBy('id')->lockForUpdate()->get();
+                $services = AdditionalService::where('active', true)
+                    ->whereKey($data['services'] ?? [])
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get();
                 if ($services->count() !== count($data['services'] ?? [])) {
                     $this->reject('services', 'Услуга больше недоступна');
                 }
@@ -98,8 +128,13 @@ class ReservationService
                 if ($services->isNotEmpty() && ! in_array($serviceSpace, $ids, true)) {
                     $this->reject('service_space', 'Выберите место услуги из своей брони');
                 }
-                $desired = isset($data['desired_at']) ? CarbonImmutable::parse($data['desired_at'], config('parking.timezone'))->utc() : $start;
-                if ($services->isNotEmpty() && ($desired < $start || $desired >= $end)) {
+                $desired = isset($data['desired_at'])
+                    ? CarbonImmutable::parse($data['desired_at'], config('parking.timezone'))->utc()
+                    : $start;
+                if (
+                    $services->isNotEmpty() &&
+                    ($desired < $start || $desired->addMinutes($services->max('duration_minutes'))->gt($end))
+                ) {
                     $this->reject('desired_at', 'Укажите время услуги в пределах брони');
                 }
                 $total = $base - $saving;
@@ -123,12 +158,20 @@ class ReservationService
                     'total' => BookingService::money($total),
                 ]);
                 foreach ($spaces as $space) {
-                    $item = $this->reserveSpace($reservation, $space, $vehicles->get($space->id), $start, $end, $prices[$space->id]);
+                    $item = $this->reserveSpace(
+                        $reservation,
+                        $space,
+                        $vehicles->get($space->id),
+                        $start,
+                        $end,
+                        $prices[$space->id],
+                    );
                     if ($space->id === $serviceSpace) {
                         foreach ($services as $service) {
                             ServiceOrder::create([
                                 'booking_id' => $item->id,
                                 'additional_service_id' => $service->id,
+                                'duration_minutes' => $service->duration_minutes,
                                 'price' => $service->price,
                                 'status' => 'waiting',
                                 'prepaid' => true,
@@ -141,7 +184,12 @@ class ReservationService
                 if (! $review) {
                     $this->openPayment($reservation);
                 }
-                AuditLog::record('Создание бронирования', $reservation, null, Reservation::LABELS[$reservation->state]);
+                AuditLog::record(
+                    'Создание бронирования',
+                    $reservation,
+                    null,
+                    Reservation::LABELS[$reservation->state],
+                );
 
                 return [$reservation, $pin];
             }, 3);
@@ -156,10 +204,18 @@ class ReservationService
         }
     }
 
-    private function availableSpaces(Parking $parking, array $ids, CarbonImmutable $start, CarbonImmutable $end): ModelCollection
-    {
+    private function availableSpaces(
+        Parking $parking,
+        array $ids,
+        CarbonImmutable $start,
+        CarbonImmutable $end,
+    ): ModelCollection {
         $spaces = $parking->spaces()->whereKey($ids)->orderBy('id')->lockForUpdate()->get();
-        if ($spaces->count() !== count($ids) || $spaces->contains('is_active', false) || SpaceBlock::overlapping($start, $end)->whereIn('parking_space_id', $ids)->exists()) {
+        if (
+            $spaces->count() !== count($ids) ||
+            $spaces->contains('is_active', false) ||
+            SpaceBlock::overlapping($start, $end)->whereIn('parking_space_id', $ids)->exists()
+        ) {
             $this->reject('parking_space_id', 'Одно из выбранных мест недоступно');
         }
         if (Booking::occupied($start, $end)->whereIn('parking_space_id', $ids)->exists()) {
@@ -169,8 +225,14 @@ class ReservationService
         return $spaces;
     }
 
-    private function reserveSpace(Reservation $reservation, ParkingSpace $space, ?Vehicle $vehicle, CarbonImmutable $start, CarbonImmutable $end, int $price): Booking
-    {
+    private function reserveSpace(
+        Reservation $reservation,
+        ParkingSpace $space,
+        ?Vehicle $vehicle,
+        CarbonImmutable $start,
+        CarbonImmutable $end,
+        int $price,
+    ): Booking {
         $item = new Booking;
         $item->reservation_id = $reservation->id;
         $item->user_id = $reservation->user_id;
@@ -189,8 +251,12 @@ class ReservationService
         return $item;
     }
 
-    private function vehiclesForSpaces(?User $owner, array $data, ParkingSpace $primary, ModelCollection $spaces): Collection
-    {
+    private function vehiclesForSpaces(
+        ?User $owner,
+        array $data,
+        ParkingSpace $primary,
+        ModelCollection $spaces,
+    ): Collection {
         if (! $owner) {
             return collect();
         }
@@ -201,16 +267,32 @@ class ReservationService
         if (empty($selection[$primary->id])) {
             $this->reject('vehicle_id', 'Выберите автомобиль для места '.$primary->number);
         }
-        $available = $owner->vehicles()->whereKey(array_values($selection))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
-        if ($available->count() !== count($selection) || array_diff(array_keys($selection), $spaces->modelKeys())) {
-            $this->reject('vehicle_id', 'Выберите свой автомобиль. Каждый автомобиль может занять только одно место');
+        $available = $owner
+            ->vehicles()
+            ->whereKey(array_values($selection))
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('id');
+        if (
+            $available->count() !== count($selection) ||
+            array_diff(array_keys($selection), $spaces->modelKeys())
+        ) {
+            $this->reject(
+                'vehicle_id',
+                'Выберите свой автомобиль. Каждый автомобиль может занять только одно место',
+            );
         }
 
         return collect($selection)->map(fn ($id) => $available->get($id));
     }
 
-    private function needsReview(ModelCollection $spaces, Collection $vehicles, ?UploadedFile $proof, ParkingSpace $primary): bool
-    {
+    private function needsReview(
+        ModelCollection $spaces,
+        Collection $vehicles,
+        ?UploadedFile $proof,
+        ParkingSpace $primary,
+    ): bool {
         $review = false;
         foreach ($spaces->where('is_accessible', true) as $space) {
             $vehicle = $vehicles->get($space->id);
@@ -225,7 +307,10 @@ class ReservationService
                 AuditLog::record('Заявка на допуск', $vehicle, null, 'pending');
             }
             if (! $vehicle || $vehicle->accessibility_status !== 'pending' || ! $vehicle->proof_path) {
-                $this->reject('parking_space_id', 'Для каждого специального места выберите автомобиль с допуском или заявкой с изображением');
+                $this->reject(
+                    'parking_space_id',
+                    'Для каждого специального места выберите автомобиль с допуском или заявкой с изображением',
+                );
             }
             $review = true;
         }
@@ -235,7 +320,11 @@ class ReservationService
 
     private function openPayment(Reservation $reservation): void
     {
-        Payment::create(['reservation_id' => $reservation->id, 'amount' => $reservation->total, 'status' => 'pending']);
+        Payment::create([
+            'reservation_id' => $reservation->id,
+            'amount' => $reservation->total,
+            'status' => 'pending',
+        ]);
     }
 
     public function decide(Reservation $reservation, bool $approve): void
@@ -251,7 +340,12 @@ class ReservationService
 
                 return;
             }
-            $reservation->update(['state' => 'payment', 'expires_at' => now()->addMinutes(DB::table('parking_settings')->value('hold_minutes'))->min($reservation->items()->firstOrFail()->starts_at)]);
+            $reservation->update([
+                'state' => 'payment',
+                'expires_at' => now()
+                    ->addMinutes(DB::table('parking_settings')->value('hold_minutes'))
+                    ->min($reservation->items()->firstOrFail()->starts_at),
+            ]);
             $this->openPayment($reservation);
             AuditLog::record('Подтверждение заявки', $reservation, 'Ожидает подтверждения', 'Ожидает оплаты');
         }, 3);
@@ -260,9 +354,15 @@ class ReservationService
     public function vehicleReviewed(Vehicle $vehicle, bool $approved): void
     {
         $reservations = Reservation::where('state', 'review')
-            ->whereHas('items', fn ($items) => $items->where('vehicle_id', $vehicle->id)
-                ->whereHas('parkingSpace', fn ($spaces) => $spaces->where('is_accessible', true)))
-            ->orderBy('id')->lockForUpdate()->get();
+            ->whereHas(
+                'items',
+                fn ($items) => $items
+                    ->where('vehicle_id', $vehicle->id)
+                    ->whereHas('parkingSpace', fn ($spaces) => $spaces->where('is_accessible', true)),
+            )
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
 
         foreach ($reservations as $reservation) {
             if ($reservation->expires_at->lte(now())) {
@@ -270,14 +370,24 @@ class ReservationService
             } elseif (! $approved) {
                 $this->release($reservation, 'rejected');
             } else {
-                $awaitingReview = $reservation->items()
+                $awaitingReview = $reservation
+                    ->items()
                     ->whereHas('parkingSpace', fn ($spaces) => $spaces->where('is_accessible', true))
-                    ->whereHas('vehicle', fn ($vehicles) => $vehicles->where('accessibility_status', '!=', 'approved'))->exists();
+                    ->whereHas(
+                        'vehicle',
+                        fn ($vehicles) => $vehicles->where('accessibility_status', '!=', 'approved'),
+                    )
+                    ->exists();
                 if ($awaitingReview) {
                     continue;
                 }
                 $reservation->update(['state' => 'confirmation']);
-                AuditLog::record('Допуск для брони подтверждён', $reservation, 'Ожидает проверки', 'Ожидает подтверждения');
+                AuditLog::record(
+                    'Допуск для брони подтверждён',
+                    $reservation,
+                    'Ожидает проверки',
+                    'Ожидает подтверждения',
+                );
             }
         }
     }
@@ -295,12 +405,21 @@ class ReservationService
                 $this->reject('payment', 'Оплата этой брони недоступна');
             }
             $payment = $reservation->payment()->lockForUpdate()->firstOrFail();
-            DB::table('payment_attempts')->insert(['payment_id' => $payment->id, 'success' => $success, 'created_at' => now()]);
+            DB::table('payment_attempts')->insert([
+                'payment_id' => $payment->id,
+                'success' => $success,
+                'created_at' => now(),
+            ]);
             AuditLog::record('Попытка оплаты', $payment, null, $success ? 'Успешно' : 'Отклонена');
             if ($success) {
                 $payment->update(['status' => 'paid', 'completed_at' => now()]);
                 $reservation->update(['state' => 'paid', 'expires_at' => null]);
                 $reservation->items()->update(['status' => 'confirmed']);
+                ServiceOrder::whereIn('booking_id', $reservation->items()->select('id'))
+                    ->where('status', 'waiting')
+                    ->orderBy('id')
+                    ->pluck('id')
+                    ->each(fn ($id) => app(ServiceDispatcher::class)->dispatch($id));
             } else {
                 $payment->update(['status' => 'failed']);
             }
@@ -318,7 +437,11 @@ class ReservationService
                 return;
             }
             $item = $reservation->items()->firstOrFail();
-            if (! in_array($reservation->state, [...Reservation::WAITING, 'paid'], true) || $item->ends_at->lte(now()) || (! $actor?->isStaff() && $item->starts_at->lte(now()))) {
+            if (
+                ! in_array($reservation->state, [...Reservation::WAITING, 'paid'], true) ||
+                $item->ends_at->lte(now()) ||
+                (! $actor?->isManager() && $item->starts_at->lte(now()))
+            ) {
                 $this->reject('reservation', 'Отмена этой брони недоступна');
             }
             $this->release($reservation, 'cancelled');
@@ -329,11 +452,21 @@ class ReservationService
     {
         $old = $reservation->state;
         $reservation->update(['state' => $state, 'expires_at' => null]);
-        ServiceOrder::whereIn('booking_id', $reservation->items()->select('id'))->whereNotIn('status', ['done', 'cancelled'])->update(['status' => 'cancelled']);
+        ServiceOrder::whereIn('booking_id', $reservation->items()->select('id'))
+            ->whereNotIn('status', ['done', 'cancelled'])
+            ->update(['status' => 'cancelled']);
         $reservation->items()->update(['status' => 'cancelled', 'cancelled_at' => now()]);
         if ($payment = $reservation->payment) {
-            $payment->update(['status' => $payment->status === 'paid' ? 'refunded' : 'cancelled', 'completed_at' => now()]);
+            $payment->update([
+                'status' => $payment->status === 'paid' ? 'refunded' : 'cancelled',
+                'completed_at' => now(),
+            ]);
         }
-        AuditLog::record('Завершение бронирования', $reservation, Reservation::LABELS[$old], Reservation::LABELS[$state]);
+        AuditLog::record(
+            'Завершение бронирования',
+            $reservation,
+            Reservation::LABELS[$old],
+            Reservation::LABELS[$state],
+        );
     }
 }

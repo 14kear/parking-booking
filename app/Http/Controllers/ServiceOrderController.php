@@ -8,6 +8,7 @@ use App\Models\Booking;
 use App\Models\Reservation;
 use App\Models\ServiceOrder;
 use App\Models\User;
+use App\Services\ServiceDispatcher;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -22,28 +23,72 @@ class ServiceOrderController extends Controller
     public function index(Request $request): View
     {
         $user = $request->user();
-        $orders = ServiceOrder::with('service', 'booking.user', 'booking.reservation', 'booking.vehicle', 'booking.parkingSpace.parking', 'employee');
+        $services = AdditionalService::orderBy('name');
+        if ($user->role === 'admin') {
+            return view('services.index', ['services' => $services->get(), 'orders' => null]);
+        }
+
+        $orders = ServiceOrder::with([
+            'service',
+            'booking.user',
+            'booking.reservation',
+            'booking.vehicle',
+            'booking.parkingSpace.parking',
+            'employee',
+        ]);
         if ($user->role === 'employee') {
             $orders->where('employee_id', $user->id);
-        } elseif (! $user->isStaff()) {
+        } elseif (! $user->isManager()) {
             $orders->whereHas('booking', fn ($q) => $q->where('user_id', $user->id));
         }
 
-        $services = AdditionalService::orderBy('name');
-        if (! $user->isStaff()) {
-            $services->where('active', true);
+        $waiting = $user->isManager() && $request->boolean('waiting');
+        if ($waiting) {
+            $orders
+                ->where('service_orders.status', 'waiting')
+                ->whereHas(
+                    'booking',
+                    fn ($q) => $q->where('status', 'confirmed')->where('ends_at', '>', now()),
+                );
         }
 
+        $orders
+            ->join('bookings', 'bookings.id', '=', 'service_orders.booking_id')
+            ->select('service_orders.*')
+            ->orderByRaw(
+                "CASE
+                WHEN service_orders.status = 'working' THEN 0
+                WHEN service_orders.status IN ('done','cancelled') THEN 2
+                WHEN bookings.ends_at <= ? THEN 3
+                ELSE 1 END",
+                [now()],
+            )
+            ->orderByRaw('COALESCE(planned_at, desired_at)')
+            ->latest('service_orders.id');
+
         return view('services.index', [
-            'orders' => $orders->latest('id')->paginate(20),
-            'services' => $services->get(),
-            'employees' => $user->isStaff() ? User::where('role', 'employee')->orderBy('name')->get() : collect(),
+            'orders' => $orders->paginate(20)->withQueryString(),
+            'waiting' => $waiting,
+            'services' => $services->where('active', true)->get(),
+            'employees' => $user->isManager()
+                ? User::where('role', 'employee')->orderBy('name')->pluck('name', 'id')->all()
+                : [],
         ]);
     }
 
     public function catalog(Request $request, ?AdditionalService $service = null): RedirectResponse
     {
-        $data = $request->validate(['name' => ['required', 'string', 'max:100', Rule::unique('additional_services')->ignore($service?->id)], 'price' => 'required|numeric|decimal:0,2|min:0|max:100000', 'active' => 'required|boolean']);
+        Gate::authorize('manage-users');
+        $data = $request->validate([
+            'name' => [
+                'required',
+                'string',
+                'max:100',
+                Rule::unique('additional_services')->ignore($service?->id),
+            ],
+            'price' => 'required|numeric|decimal:0,2|min:0|max:100000',
+            'active' => 'required|boolean',
+        ]);
         ($service ?? new AdditionalService)->fill($data)->save();
 
         return back()->with('success', 'Услуга сохранена');
@@ -56,58 +101,55 @@ class ServiceOrderController extends Controller
         } else {
             Gate::authorize('manage-booking', $booking);
         }
-        $data = $request->validate(['service_id' => 'required|integer', 'desired_at' => 'required|date_format:Y-m-d\TH:i', 'comment' => 'nullable|string|max:500']);
+        $data = $request->validate([
+            'service_id' => 'required|integer',
+            'desired_at' => 'required|date_format:Y-m-d\TH:i',
+            'comment' => 'nullable|string|max:500',
+        ]);
         DB::transaction(function () use ($booking, $data) {
             if ($booking->reservation_id) {
                 Reservation::lockForUpdate()->findOrFail($booking->reservation_id);
             }
             $booking = Booking::lockForUpdate()->findOrFail($booking->id);
             $desired = CarbonImmutable::parse($data['desired_at'], config('parking.timezone'))->utc();
-            if ($booking->status !== 'confirmed' || $desired < now() || $desired < $booking->starts_at || $desired >= $booking->ends_at) {
-                throw ValidationException::withMessages(['desired_at' => 'Выберите время в пределах подтверждённой брони']);
+            if (
+                $booking->status !== 'confirmed' ||
+                $desired < now()->startOfMinute() ||
+                $desired < $booking->starts_at ||
+                $desired >= $booking->ends_at
+            ) {
+                throw ValidationException::withMessages([
+                    'desired_at' => 'Выберите время в пределах подтверждённой брони',
+                ]);
             }
-            $service = AdditionalService::where('active', true)->lockForUpdate()->findOrFail($data['service_id']);
-            $order = ServiceOrder::create(['booking_id' => $booking->id, 'additional_service_id' => $service->id, 'price' => $service->price, 'desired_at' => $desired, 'status' => 'waiting', 'prepaid' => false, 'comment' => $data['comment'] ?? null]);
+            $service = AdditionalService::where('active', true)
+                ->lockForUpdate()
+                ->findOrFail($data['service_id']);
+            if ($desired->addMinutes($service->duration_minutes)->gt($booking->ends_at)) {
+                throw ValidationException::withMessages([
+                    'desired_at' => "Для услуги нужно {$service->duration_minutes} мин. до конца брони",
+                ]);
+            }
+            $order = ServiceOrder::create([
+                'booking_id' => $booking->id,
+                'additional_service_id' => $service->id,
+                'price' => $service->price,
+                'duration_minutes' => $service->duration_minutes,
+                'desired_at' => $desired,
+                'status' => 'waiting',
+                'prepaid' => false,
+                'comment' => $data['comment'] ?? null,
+            ]);
             AuditLog::record('Заказ услуги', $order, null, 'waiting');
-        });
+            app(ServiceDispatcher::class)->dispatch($order->id);
+        }, 3);
 
         return back()->with('success', 'Услуга заказана. Оплата на месте');
     }
 
     public function change(Request $request, ServiceOrder $order): RedirectResponse
     {
-        $data = $request->validate(['status' => 'required|in:assigned,accepted,working,done,cancelled', 'employee_id' => 'nullable|integer', 'comment' => 'nullable|string|max:500']);
-        DB::transaction(function () use ($request, $order, $data) {
-            $order = ServiceOrder::lockForUpdate()->findOrFail($order->id);
-            $user = $request->user();
-            $status = $data['status'];
-            abort_unless($user->isStaff() || ($user->role === 'employee' && $order->employee_id === $user->id), 403);
-            $old = $order->status;
-            $allowed = [
-                'waiting' => ['assigned', 'cancelled'],
-                'assigned' => ['assigned', 'accepted', 'cancelled'],
-                'accepted' => ['working', 'cancelled'],
-                'working' => ['done', 'cancelled'],
-            ];
-            if (! in_array($status, $allowed[$old] ?? [], true) || $order->booking->status !== 'confirmed') {
-                throw ValidationException::withMessages(['status' => 'Этот переход сейчас недоступен']);
-            }
-            if ($status === 'assigned') {
-                abort_unless($user->isStaff(), 403);
-                $employee = User::where('role', 'employee')->lockForUpdate()->find($data['employee_id'] ?? 0);
-                if (! $employee) {
-                    throw ValidationException::withMessages(['employee_id' => 'Выберите сотрудника услуг']);
-                }
-                $order->employee_id = $employee->id;
-            }
-            if ($order->prepaid && $status === 'cancelled') {
-                throw ValidationException::withMessages(['status' => 'Предоплаченную услугу можно отменить вместе с бронью']);
-            }
-            $order->status = $status;
-            $order->employee_comment = $data['comment'] ?? $order->employee_comment;
-            $order->save();
-            AuditLog::record('Статус услуги', $order, $old, $status);
-        });
+        $order->changeStatus($request->user(), $request->only('status', 'employee_id', 'comment'));
 
         return back()->with('success', 'Заявка обновлена');
     }

@@ -21,7 +21,7 @@ class VehicleController extends Controller
     public function index(Request $request): View
     {
         $query = Vehicle::with('user');
-        if (! $request->user()->isStaff()) {
+        if (! $request->user()->isManager()) {
             $query->where('user_id', $request->user()->id);
         } elseif ($request->boolean('pending')) {
             $query->where('accessibility_status', 'pending');
@@ -41,7 +41,9 @@ class VehicleController extends Controller
         DB::transaction(function () use ($request) {
             $owner = User::whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
             $vehicle = $owner->vehicles()->make($request->safe()->only(['plate', 'brand', 'model']));
-            $vehicle->accessibility_status = $request->boolean('accessibility_requested') ? 'pending' : 'none';
+            $vehicle->accessibility_status = $request->boolean('accessibility_requested')
+                ? 'pending'
+                : 'none';
             $this->attachProof($request, $vehicle);
             $vehicle->save();
         });
@@ -70,9 +72,17 @@ class VehicleController extends Controller
                     $status = 'pending';
                 }
             }
-            if (($plateChanged || $status !== $vehicle->accessibility_status)
-                && $vehicle->bookings()->whereIn('status', ['held', 'confirmed'])->where('ends_at', '>', now())->exists()) {
-                throw ValidationException::withMessages(['plate' => 'Сначала отмените будущие брони и завершите текущие, затем меняйте номер или допуск']);
+            if (
+                ($plateChanged || $status !== $vehicle->accessibility_status) &&
+                $vehicle
+                    ->bookings()
+                    ->whereIn('status', ['held', 'confirmed'])
+                    ->where('ends_at', '>', now())
+                    ->exists()
+            ) {
+                throw ValidationException::withMessages([
+                    'plate' => 'Сначала отмените будущие брони и завершите текущие, затем меняйте номер или допуск',
+                ]);
             }
             $vehicle->fill($request->safe()->only(['plate', 'brand', 'model']));
             if ($vehicle->proof_path && (! $requested || $plateChanged) && ! $request->hasFile('proof')) {
@@ -93,41 +103,65 @@ class VehicleController extends Controller
 
     private function attachProof(VehicleRequest $request, Vehicle $vehicle): void
     {
-        if ($request->boolean('accessibility_requested') && ! $vehicle->proof_path && ! $request->hasFile('proof') && ($vehicle->accessibility_status !== 'approved' || $vehicle->isDirty('plate'))) {
-            throw ValidationException::withMessages(['proof' => 'Приложите фотографию для проверки допуска']);
+        if (! $request->boolean('accessibility_requested')) {
+            return;
         }
-        if ($request->boolean('accessibility_requested') && $request->hasFile('proof')) {
+        if ($request->hasFile('proof')) {
             $vehicle->saveProof($request->file('proof'));
+
+            return;
+        }
+        $alreadyApproved = $vehicle->accessibility_status === 'approved' && ! $vehicle->isDirty('plate');
+        if (! $vehicle->proof_path && ! $alreadyApproved) {
+            throw ValidationException::withMessages(['proof' => 'Приложите фотографию для проверки допуска']);
         }
     }
 
     public function proof(Vehicle $vehicle)
     {
         Gate::authorize('review-accessibility');
-        abort_unless($vehicle->proof_path && Storage::disk('local')->exists($vehicle->proof_path), 404);
+        $disk = Storage::disk('local');
+        abort_unless($vehicle->proof_path && $disk->exists($vehicle->proof_path), 404);
 
-        return Storage::disk('local')->response($vehicle->proof_path, null, ['Cache-Control' => 'no-store', 'X-Content-Type-Options' => 'nosniff']);
+        return response()->file($disk->path($vehicle->proof_path), [
+            'Cache-Control' => 'no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     public function review(Request $request, Vehicle $vehicle): RedirectResponse
     {
         Gate::authorize('review-accessibility');
-        $data = $request->validate(['accessibility_status' => ['required', Rule::in(['approved', 'none', 'rejected'])], 'reason' => 'required_if:accessibility_status,rejected|nullable|string|max:500']);
+        $data = $request->validate([
+            'accessibility_status' => ['required', Rule::in(['approved', 'none', 'rejected'])],
+            'reason' => 'required_if:accessibility_status,rejected|nullable|string|max:500',
+        ]);
         DB::transaction(function () use ($vehicle, $data) {
             User::whereKey($vehicle->user_id)->lockForUpdate()->firstOrFail();
             $vehicle = Vehicle::whereKey($vehicle->id)->lockForUpdate()->firstOrFail();
             $old = $vehicle->accessibility_status;
             $decision = $data['accessibility_status'];
             if ($decision === 'approved' && ! $vehicle->proof_path) {
-                throw ValidationException::withMessages(['vehicle' => 'Для подтверждения нужно изображение. Попросите клиента дополнить заявку']);
+                throw ValidationException::withMessages([
+                    'vehicle' => 'Для подтверждения нужно изображение. Попросите клиента дополнить заявку',
+                ]);
             }
-            if (($decision === 'none' && $old !== 'approved') || ($decision !== 'none' && $old !== 'pending')) {
+            $requiredStatus = $decision === 'none' ? 'approved' : 'pending';
+            if ($old !== $requiredStatus) {
                 throw ValidationException::withMessages(['vehicle' => 'Заявка уже обработана']);
             }
-            if ($decision === 'none'
-                && $vehicle->bookings()->whereIn('status', ['held', 'confirmed'])->where('ends_at', '>', now())
-                    ->whereHas('parkingSpace', fn ($query) => $query->where('is_accessible', true))->exists()) {
-                throw ValidationException::withMessages(['vehicle' => 'Сначала отмените брони специальных мест, затем отзывайте допуск']);
+            if (
+                $decision === 'none' &&
+                $vehicle
+                    ->bookings()
+                    ->whereIn('status', ['held', 'confirmed'])
+                    ->where('ends_at', '>', now())
+                    ->whereHas('parkingSpace', fn ($query) => $query->where('is_accessible', true))
+                    ->exists()
+            ) {
+                throw ValidationException::withMessages([
+                    'vehicle' => 'Сначала отмените брони специальных мест, затем отзывайте допуск',
+                ]);
             }
             $vehicle->accessibility_status = $decision;
             $vehicle->review_reason = $data['reason'] ?? null;
@@ -146,7 +180,9 @@ class VehicleController extends Controller
             User::whereKey($vehicle->user_id)->lockForUpdate()->firstOrFail();
             $vehicle = Vehicle::whereKey($vehicle->id)->lockForUpdate()->firstOrFail();
             if ($vehicle->bookings()->exists()) {
-                throw ValidationException::withMessages(['vehicle' => 'Автомобиль связан с историей бронирований и не может быть удалён']);
+                throw ValidationException::withMessages([
+                    'vehicle' => 'Автомобиль связан с историей бронирований и не может быть удалён',
+                ]);
             }
             $path = $vehicle->proof_path;
             $vehicle->delete();

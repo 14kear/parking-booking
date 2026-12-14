@@ -12,7 +12,11 @@ class Parking extends Model
 {
     use HasFactory;
 
-    public const TYPES = ['outdoor' => 'Уличная', 'underground' => 'Подземная', 'multilevel' => 'Наземная многоуровневая'];
+    public const TYPES = [
+        'outdoor' => 'Уличная',
+        'underground' => 'Подземная',
+        'multilevel' => 'Наземная многоуровневая',
+    ];
 
     protected function casts(): array
     {

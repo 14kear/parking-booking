@@ -35,7 +35,10 @@ class Booking extends Model
 
     public function scopeOccupied($query, $start, $end)
     {
-        return $query->whereIn('status', ['confirmed', 'held'])->where('starts_at', '<', $end)->where('ends_at', '>', $start);
+        return $query
+            ->whereIn('status', ['confirmed', 'held'])
+            ->where('starts_at', '<', $end)
+            ->where('ends_at', '>', $start);
     }
 
     public function user(): BelongsTo

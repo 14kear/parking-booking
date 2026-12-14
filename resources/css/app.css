@@ -1,53 +1,67 @@
 @import 'tailwindcss';
+@import './dashboard.css';
+@import './parking.css';
 
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
-@source '../../storage/framework/views/*.php';
 
 @theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+    --color-blue-600: #2456d8;
+    --color-blue-700: #1b47b9;
+}
+
+@layer base {
+    body { @apply min-h-dvh text-slate-900 antialiased; background: #f3f6fa; }
+    :focus-visible { @apply outline-2 outline-offset-2 outline-blue-600; }
+    input[type="checkbox"], input[type="radio"] { @apply size-4 shrink-0 accent-blue-600; }
+    input, select, label, form, .row > *, .line > * { min-width: 0; }
+    a, button, input, select, summary { @apply motion-safe:transition-colors; }
+    button, summary { cursor: pointer; }
+    button:disabled, input:disabled { cursor: not-allowed; }
+    button:disabled { opacity: .55; }
+    strong, b { font-weight: 650; }
 }
 
 @layer components {
-    .card { @apply shadow-sm shadow-slate-200/50 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6; }
-    .field { @apply min-h-11 w-full rounded-lg border border-slate-400 bg-white px-3 py-2 text-base outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100; }
-    .label { @apply mb-2 block font-medium; }
-    .btn { @apply inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50; }
-    .btn-secondary { @apply inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 font-medium text-slate-800 hover:bg-slate-50; }
-    .btn-danger { @apply inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg px-4 py-2 text-red-700 hover:bg-red-50; }
-    .badge { @apply inline-block rounded-md bg-slate-100 px-2 py-1 text-sm text-slate-700; }
-    button:focus-visible, a:focus-visible { @apply outline-2 outline-offset-2 outline-blue-600; }
-}
-@layer components {
- .shell { @apply mx-auto max-w-screen-2xl; }
- .has-nav { @apply lg:grid lg:grid-cols-[14rem_minmax(0,1fr)]; }
- .side { @apply flex flex-wrap gap-1 border-b border-slate-200 bg-white p-3 lg:block lg:min-h-dvh lg:border-r lg:border-b-0; }
- .side a { @apply block rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-800; }
- .nav-label { @apply hidden lg:block px-3 pt-6 pb-2 text-xs uppercase tracking-wider text-slate-500; }
- .main-pane { @apply mx-auto min-w-0 w-full max-w-6xl space-y-5 p-4 md:p-8; }
- .auth-pane { @apply flex flex-col items-center justify-center min-h-[80dvh]; }
- .main-pane h1 { @apply text-3xl font-bold tracking-tight; }
- .main-pane h2 { @apply text-xl font-semibold tracking-tight; }
- .main-pane h3 { @apply text-base font-semibold; }
- .brand { @apply text-xl font-bold tracking-tight text-blue-700; }
- .text-link, summary { @apply cursor-pointer font-medium text-blue-700 hover:underline; }
- .muted, .line small { @apply block text-sm text-slate-600; }
- .row,.line { @apply flex flex-wrap items-center justify-between gap-3; }
- .line { @apply border-b border-slate-100 py-4 last:border-0 break-words; }
- .form-grid { @apply grid gap-4 sm:grid-cols-2; }
- .notice { @apply rounded-xl bg-blue-50 px-4 py-3 text-blue-950 break-words; }
- label:has(.field) { @apply block; }
- .legend { @apply flex flex-wrap gap-2; }
- .legend span { @apply rounded-md px-2 py-1 text-xs border; }
- .map-scroll { @apply overflow-auto rounded-xl bg-slate-50 p-2; max-height:65vh; }
- .space-map { display:grid; grid-template-columns:repeat(var(--cols),minmax(6.4rem,1fr)); gap:.5rem; }
- .map-cell { @apply relative flex cursor-pointer flex-col gap-1 rounded-lg border bg-white p-2 text-xs focus-within:ring-2 focus-within:ring-blue-600; }
- .map-cell strong { @apply text-base; } .map-cell input { @apply absolute top-2 right-2 accent-blue-700; }
- [data-state="Свободно"] { @apply bg-emerald-50 text-emerald-950 border-emerald-300; }
- [data-state="Выбрано"] { @apply bg-blue-700 text-white border-blue-900; }
- [data-state="Временный резерв"] { @apply bg-amber-50 text-amber-950 border-amber-300; }
- [data-state="Забронировано"] { @apply bg-indigo-50 text-indigo-950 border-indigo-300; }
- [data-state="Занято"] { @apply bg-rose-50 text-rose-950 border-rose-300; }
- [data-state="Недоступно"] { @apply bg-slate-200 text-slate-800 border-slate-400; }
- [data-state="Специальное"] { @apply bg-cyan-50 text-cyan-900 border-cyan-400; }
+    .topbar { @apply border-b border-slate-200 bg-white; }
+    .topbar-content { @apply mx-auto flex min-h-18 max-w-[100rem] flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-7; }
+    .brand { @apply inline-flex items-center gap-2.5 text-xl font-bold tracking-tight; }
+    .account { @apply hidden items-center gap-6 lg:flex; }
+    .profile-link { @apply max-w-72 border-r border-slate-200 pr-6 text-right text-sm hover:text-blue-700; }
+    .profile-link strong, .profile-link span { @apply block truncate; }
+    .guest-links { @apply flex w-full flex-wrap items-center justify-between gap-2 text-sm font-medium sm:w-auto sm:gap-6; }
+    .guest-links a { @apply inline-flex min-h-11 items-center; }
+    .guest-links a:not(.btn):hover { @apply text-blue-700 underline; }
+    .shell { @apply mx-auto max-w-[100rem]; }
+    .has-nav { @apply lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]; }
+    .side { @apply hidden p-4 lg:block; background: #142541; }
+    .side.is-open { display: block; }
+    .side a, .side button { @apply mb-1 flex min-h-11 w-full items-center rounded-lg px-3 text-[15px] font-medium text-slate-200 hover:bg-white/10 hover:text-white focus-visible:outline-white; }
+    .side a[aria-current] { @apply bg-blue-600 text-white; }
+    .nav-label { @apply px-3 pt-3 pb-5 text-xs font-semibold tracking-widest text-slate-300 uppercase; }
+    .main-pane { @apply mx-auto min-w-0 w-full max-w-[78rem] space-y-5 px-4 py-6 sm:px-7 lg:px-9 lg:py-8; overflow-wrap: anywhere; }
+    .main-pane h1 { @apply text-[1.7rem] leading-tight font-bold tracking-tight md:text-[2rem]; }
+    .main-pane h2 { @apply text-xl font-semibold tracking-tight; }
+    .main-pane h3 { @apply text-base font-semibold; }
+    .auth-pane { @apply flex flex-col items-center justify-center min-h-[72dvh]; }
+    .card { @apply rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_2px_5px_#14254106] sm:p-6; }
+    .field { @apply min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base font-normal text-slate-950 outline-none hover:border-slate-400 focus:border-blue-600 focus:ring-3 focus:ring-blue-100; }
+    .label { @apply mb-1.5 block text-sm font-medium text-slate-700; }
+    label:has(.field) { @apply block text-sm font-medium text-slate-700; }
+    label > .field { @apply mt-1.5; }
+    .btn, .btn-secondary, .btn-danger { @apply inline-flex min-h-11 items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold; }
+    .btn { @apply bg-blue-600 text-white hover:bg-blue-700 active:bg-blue-800; }
+    .btn-secondary { @apply border border-slate-300 bg-white text-slate-800 hover:border-blue-600 hover:text-blue-700; }
+    .btn-danger { @apply text-red-700 hover:bg-red-50; }
+    .badge { @apply inline-block rounded-md bg-blue-50 px-2.5 py-1 text-sm font-medium text-blue-900; }
+    .text-link, summary { @apply font-medium text-blue-700 hover:underline; }
+    .muted, .line small { @apply block text-sm text-slate-600; }
+    .row, .line { @apply flex flex-wrap items-center justify-between gap-3; }
+    .line { @apply border-b border-slate-200 py-4 last:border-0; }
+    a.line:hover { @apply text-blue-700; }
+    .form-grid { @apply grid gap-4 sm:grid-cols-2; }
+    .notice { @apply rounded-lg border-l-4 border-teal-600 bg-teal-50 px-4 py-3 text-teal-950; }
+    @media (min-width: 64rem) {
+        .has-nav { min-height: calc(100dvh - 73px); }
+    }
 }

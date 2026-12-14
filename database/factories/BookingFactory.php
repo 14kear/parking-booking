@@ -2,13 +2,11 @@
 
 namespace Database\Factories;
 
-use App\Models\Booking;
 use App\Models\ParkingSpace;
 use App\Models\Vehicle;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Str;
 
-/** @extends Factory<Booking> */
 class BookingFactory extends Factory
 {
     public function definition(): array

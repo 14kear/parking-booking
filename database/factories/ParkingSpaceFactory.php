@@ -3,10 +3,8 @@
 namespace Database\Factories;
 
 use App\Models\Parking;
-use App\Models\ParkingSpace;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
-/** @extends Factory<ParkingSpace> */
 class ParkingSpaceFactory extends Factory
 {
     public function definition(): array

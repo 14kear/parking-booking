@@ -30,7 +30,6 @@ return new class extends Migration
             $table->string('closure_reason', 160)->nullable();
             $table->unique(['parking_id', 'floor', 'map_row', 'map_col'], 'map_position');
         });
-        // Расставляем прежние места по шесть в ряду на каждом этаже.
         DB::statement(<<<'SQL'
             WITH positions AS (
                 SELECT id, row_number() OVER (PARTITION BY parking_id, floor ORDER BY id) - 1 AS position
@@ -86,7 +85,6 @@ return new class extends Migration
                 DROP CONSTRAINT bookings_space_no_overlap,
                 DROP CONSTRAINT bookings_vehicle_no_overlap
         SQL);
-        // Интервалы с общей границей разрешены. Временный резерв тоже занимает место и автомобиль.
         DB::statement(<<<'SQL'
             ALTER TABLE bookings
                 ADD CONSTRAINT bookings_space_no_overlap EXCLUDE USING gist

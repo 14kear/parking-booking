@@ -1,0 +1,41 @@
+@layer components {
+    .lot-search { @apply flex min-w-0 flex-1 flex-wrap items-end gap-3; }
+    .lot-search label { @apply min-w-0 basis-52 grow; max-width: 22rem; }
+    @media (max-width: 32rem) {
+        .lot-search label { max-width: none; }
+        .lot-search label:first-child { flex-basis: 100%; }
+        .lot-search label:nth-child(2) { flex-basis: 9rem; }
+    }
+    .lot-search .text-link { @apply inline-flex min-h-11 items-center; }
+    .lot { @apply flex min-w-0 flex-col gap-4; overflow-wrap: anywhere; }
+    .lot-heading { @apply flex items-center gap-3; }
+    .lot-sign { @apply shrink-0 rounded-xl bg-blue-50 p-1 text-blue-700; }
+    .lot-info { @apply mt-auto space-y-1 border-t border-slate-200 pt-4 tabular-nums; }
+    .lot-availability { @apply inline-flex items-center gap-2 text-sm font-semibold; color: #076660; }
+    .lot-availability::before { content: ''; @apply size-2 rounded-full bg-current; }
+    .lot-availability[data-free="0"] { color: #983b38; }
+    .legend { @apply flex flex-wrap gap-2; }
+    .legend span { @apply rounded-md border px-2 py-1 text-sm font-medium; }
+    .map-scroll { @apply overflow-auto rounded-xl bg-slate-100 p-2; max-height: 65vh; }
+    .space-map { display: grid; grid-template-columns: repeat(var(--cols), minmax(7.5rem, 1fr)); gap: .5rem; }
+    .map-cell { @apply relative flex min-h-24 min-w-0 flex-col gap-1 rounded-lg border p-2 text-sm focus-within:ring-2 focus-within:ring-blue-600; overflow-wrap: anywhere; }
+    .map-cell strong { @apply pr-6 text-lg leading-tight; }
+    .map-cell input { @apply absolute top-2 right-2 size-5 cursor-pointer accent-blue-700; }
+    .map-cell small { @apply text-xs; }
+    .map-cell:has(input:enabled) { cursor: pointer; }
+    .map-cell:has(input:enabled):hover { border-color: #2456d8; }
+    .map-cell:has(input:enabled:checked) { box-shadow: inset 0 0 0 2px #2456d8; border-color: #2456d8; background: #eff5ff; color: #143b99; }
+    .map-cell input:disabled { @apply hidden; }
+    [data-state="Свободно"] { @apply border-teal-300 bg-teal-50 text-teal-950; }
+    [data-state="Временный резерв"] { @apply border-amber-300 bg-amber-50 text-amber-950; }
+    [data-state="Забронировано"] { @apply border-indigo-300 bg-indigo-50 text-indigo-950; }
+    [data-state="Занято"] { @apply border-rose-200 bg-rose-50 text-rose-950; }
+    [data-state="Недоступно"] { @apply border-slate-400 bg-slate-200 text-slate-800; }
+    .map-extras label { @apply flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-slate-300 p-3 has-checked:border-blue-600 has-checked:bg-blue-50; }
+    .map-extras input { @apply size-5 shrink-0 accent-blue-700; }
+    .map-summary { @apply border-t border-slate-200 pt-4 tabular-nums; }
+    @media (max-width: 35rem) {
+        .lot-search label { max-width: none; flex-basis: 100%; }
+        .lot-search button, .map-summary button { width: 100%; }
+    }
+}

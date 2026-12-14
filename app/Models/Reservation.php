@@ -10,9 +10,19 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 class Reservation extends Model
 {
     protected $fillable = [
-        'number', 'user_id', 'guest_name', 'guest_phone', 'guest_secret',
-        'request_key', 'fingerprint', 'state', 'expires_at', 'base',
-        'discount_percent', 'discount_amount', 'total',
+        'number',
+        'user_id',
+        'guest_name',
+        'guest_phone',
+        'guest_secret',
+        'request_key',
+        'fingerprint',
+        'state',
+        'expires_at',
+        'base',
+        'discount_percent',
+        'discount_amount',
+        'total',
     ];
 
     protected $hidden = ['guest_secret', 'guest_phone', 'request_key', 'fingerprint'];
@@ -22,7 +32,15 @@ class Reservation extends Model
         return ['expires_at' => 'immutable_datetime', 'guest_phone' => 'encrypted'];
     }
 
-    public const LABELS = ['review' => 'Ожидает проверки', 'confirmation' => 'Ожидает подтверждения', 'payment' => 'Ожидает оплаты', 'paid' => 'Оплачено', 'cancelled' => 'Отменено', 'expired' => 'Срок резерва истёк', 'rejected' => 'Отклонено'];
+    public const LABELS = [
+        'review' => 'Ожидает проверки',
+        'confirmation' => 'Ожидает подтверждения',
+        'payment' => 'Ожидает оплаты',
+        'paid' => 'Оплачено',
+        'cancelled' => 'Отменено',
+        'expired' => 'Срок резерва истёк',
+        'rejected' => 'Отклонено',
+    ];
 
     public const WAITING = ['review', 'confirmation', 'payment'];
 

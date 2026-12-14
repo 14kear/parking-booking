@@ -27,7 +27,7 @@ class BookingController extends Controller
         $user = $request->user();
         $query = Booking::with(['user', 'parkingSpace.parking', 'reservation.items']);
 
-        if (! $user->isStaff()) {
+        if (! $user->isManager()) {
             $query->where('user_id', $user->id);
         }
 
@@ -35,19 +35,18 @@ class BookingController extends Controller
 
         switch ($request->input('status')) {
             case 'upcoming':
-                $query->where('status', 'confirmed')
-                    ->where('starts_at', '>', $now);
+                $query->where('status', 'confirmed')->where('starts_at', '>', $now);
                 break;
 
             case 'current':
-                $query->where('status', 'confirmed')
+                $query
+                    ->where('status', 'confirmed')
                     ->where('starts_at', '<=', $now)
                     ->where('ends_at', '>', $now);
                 break;
 
             case 'completed':
-                $query->where('status', 'confirmed')
-                    ->where('ends_at', '<=', $now);
+                $query->where('status', 'confirmed')->where('ends_at', '<=', $now);
                 break;
 
             case 'cancelled':
@@ -55,11 +54,7 @@ class BookingController extends Controller
                 break;
         }
 
-        $bookings = $query
-            ->orderByDesc('starts_at')
-            ->orderByDesc('id')
-            ->paginate(15)
-            ->withQueryString();
+        $bookings = $query->orderByDesc('starts_at')->orderByDesc('id')->paginate(15)->withQueryString();
 
         return view('bookings.index', ['bookings' => $bookings]);
     }
@@ -68,7 +63,10 @@ class BookingController extends Controller
     {
         Gate::authorize('manage-booking', $booking);
 
-        return view('bookings.show', ['booking' => $booking->load(['user', 'vehicle', 'parkingSpace.parking', 'reservation']), 'services' => AdditionalService::where('active', true)->get()]);
+        return view('bookings.show', [
+            'booking' => $booking->load(['user', 'vehicle', 'parkingSpace.parking', 'reservation']),
+            'services' => AdditionalService::where('active', true)->get(),
+        ]);
     }
 
     public function edit(Booking $booking): View|RedirectResponse
@@ -78,14 +76,19 @@ class BookingController extends Controller
             return to_route('reservations.show', $booking->reservation->number);
         }
         if ($booking->status !== 'confirmed' || $booking->starts_at->lte(now())) {
-            throw ValidationException::withMessages(['booking' => 'Изменить можно только будущую подтверждённую бронь']);
+            throw ValidationException::withMessages([
+                'booking' => 'Изменить можно только будущую подтверждённую бронь',
+            ]);
         }
 
         return view('bookings.form', compact('booking'));
     }
 
-    public function update(BookingRequest $request, Booking $booking, BookingService $service): RedirectResponse
-    {
+    public function update(
+        BookingRequest $request,
+        Booking $booking,
+        BookingService $service,
+    ): RedirectResponse {
         $service->update($request->user(), $booking, $request->validated());
 
         return to_route('bookings.show', $booking)->with('success', 'Бронь обновлена');
@@ -108,10 +111,14 @@ class BookingController extends Controller
         DB::transaction(function () use ($booking) {
             $booking = Booking::whereKey($booking->id)->lockForUpdate()->firstOrFail();
             if ($booking->reservation_id || $booking->orders()->exists()) {
-                throw ValidationException::withMessages(['booking' => 'Запись связана с заявкой или услугой и сохраняется в истории']);
+                throw ValidationException::withMessages([
+                    'booking' => 'Запись связана с заявкой или услугой и сохраняется в истории',
+                ]);
             }
             if ($booking->status !== 'cancelled') {
-                throw ValidationException::withMessages(['booking' => 'Удалять можно только отменённые брони']);
+                throw ValidationException::withMessages([
+                    'booking' => 'Удалять можно только отменённые брони',
+                ]);
             }
             $booking->delete();
         });

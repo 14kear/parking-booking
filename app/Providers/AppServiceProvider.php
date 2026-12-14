@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Livewire\BookingForm;
 use App\Livewire\ParkingMap;
+use App\Livewire\ServiceOrderCard;
 use App\Models\Booking;
 use App\Models\Reservation;
 use App\Models\User;
@@ -19,18 +20,32 @@ class AppServiceProvider extends ServiceProvider
 {
     public function boot(): void
     {
-        Gate::define('use-booking', fn (User $user): bool => $user->role !== 'employee');
-        Gate::define('manage-parkings', fn (User $user): bool => $user->isStaff());
-        Gate::define('delete-parkings', fn (User $user): bool => $user->role === 'admin');
+        Gate::define(
+            'use-booking',
+            fn (User $user): bool => in_array($user->role, ['client', 'manager'], true),
+        );
+        Gate::define('manage-parkings', fn (User $user): bool => $user->isManager());
+        Gate::define(
+            'view-dashboard',
+            fn (User $user): bool => in_array($user->role, ['manager', 'admin', 'employee'], true),
+        );
         Gate::define('manage-users', fn (User $user): bool => $user->role === 'admin');
-        Gate::define('review-accessibility', fn (User $user): bool => $user->isStaff());
-        Gate::define('manage-vehicle', fn (User $user, Vehicle $vehicle): bool => $user->isStaff() || $vehicle->user_id === $user->id);
-        Gate::define('manage-booking', fn (User $user, Booking $booking): bool => $user->isStaff() || ($user->role !== 'employee' && $booking->user_id === $user->id));
+        Gate::define('review-accessibility', fn (User $user): bool => $user->isManager());
+        Gate::define(
+            'manage-vehicle',
+            fn (User $user, Vehicle $vehicle): bool => $user->isManager() ||
+                ($user->role === 'client' && $vehicle->user_id === $user->id),
+        );
+        Gate::define(
+            'manage-booking',
+            fn (User $user, Booking $booking): bool => $user->isManager() ||
+                ($user->role === 'client' && $booking->user_id === $user->id),
+        );
         Gate::define('access-reservation', function (?User $user, Reservation $reservation): bool {
-            if ($user?->role === 'employee') {
+            if (in_array($user?->role, ['admin', 'employee'], true)) {
                 return false;
             }
-            if ($user?->isStaff()) {
+            if ($user?->isManager()) {
                 return true;
             }
             if ($reservation->user_id) {
@@ -39,8 +54,14 @@ class AppServiceProvider extends ServiceProvider
 
             return session()->has('guest_access.'.$reservation->id);
         });
-        RateLimiter::for('login', fn (Request $request) => Limit::perMinute(6)->by($request->ip().'|'.mb_strtolower((string) $request->string('email'))));
+        RateLimiter::for(
+            'login',
+            fn (Request $request) => Limit::perMinute(6)->by(
+                $request->ip().'|'.mb_strtolower((string) $request->string('email')),
+            ),
+        );
         RateLimiter::for('register', fn (Request $request) => Limit::perMinute(6)->by($request->ip()));
+        Livewire::component('service-order-card', ServiceOrderCard::class);
         Livewire::component('parking-map', ParkingMap::class);
         Livewire::component('booking-form', BookingForm::class);
     }

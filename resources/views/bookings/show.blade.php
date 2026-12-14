@@ -3,8 +3,8 @@
 @section('content')
     <article class="card max-w-3xl space-y-6">
         <div class="flex flex-wrap items-center justify-between gap-3">
-            <h2 class="text-xl font-semibold">{{ $booking->parkingSpace->parking->name }}</h2><span
-                class="badge">{{ $booking->statusLabel() }}</span>
+            <h2 class="text-xl font-semibold">{{ $booking->parkingSpace->parking->name }}</h2>
+            <span class="badge">{{ $booking->statusLabel() }}</span>
         </div>
         <p class="text-slate-600">{{ $booking->parkingSpace->parking->address }}</p>
         @if ($booking->reservation)
@@ -46,7 +46,7 @@
         @endif
         <p class="text-sm text-slate-600">Время: {{ config('parking.timezone') }}. Расчёт стоимости поминутный.
             Расчёт ведётся в рублях</p>
-        @if (auth()->user()->isStaff())
+        @if (auth()->user()->isManager())
             <p class="text-sm text-slate-600">Клиент:
                 {{ $booking->user?->name ?? $booking->reservation?->guest_name }} · {{ $booking->user?->email }}
             </p>
@@ -59,16 +59,22 @@
             @if (
                 $booking->status === 'confirmed' &&
                     $booking->ends_at->isFuture() &&
-                    ($booking->starts_at->isFuture() || auth()->user()->isStaff()))
+                    ($booking->starts_at->isFuture() || auth()->user()->isManager()))
                 <form method="POST" action="{{ route('bookings.cancel', $booking) }}"
-                    onsubmit="return confirm('Отменить бронь?')">@csrf @method('PATCH')<button
-                        class="btn-danger">Отменить бронь</button></form>
+                    onsubmit="return confirm('Отменить бронь?')">
+                    @csrf
+                    @method('PATCH')
+                    <button class="btn-danger">Отменить бронь</button>
+                </form>
             @endif
-            @can('manage-users')
-                @if ($booking->status === 'cancelled')
+            @can('manage-parkings')
+                @if ($booking->status === 'cancelled' && !$booking->reservation_id && !$booking->orders()->exists())
                     <form method="POST" action="{{ route('bookings.destroy', $booking) }}"
-                        onsubmit="return confirm('Удалить запись из истории?')">@csrf @method('DELETE')<button
-                            class="btn-danger">Удалить запись</button></form>
+                        onsubmit="return confirm('Удалить запись из истории?')">
+                        @csrf
+                        @method('DELETE')
+                        <button class="btn-danger">Удалить запись</button>
+                    </form>
                 @endif
             @endcan
         </div>

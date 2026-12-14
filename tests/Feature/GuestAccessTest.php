@@ -4,7 +4,7 @@ namespace Tests\Feature;
 
 use Tests\TestCase;
 
-class ExampleTest extends TestCase
+class GuestAccessTest extends TestCase
 {
     public function test_guest_can_browse_but_personal_pages_require_login(): void
     {

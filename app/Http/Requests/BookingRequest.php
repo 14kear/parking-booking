@@ -10,7 +10,7 @@ class BookingRequest extends FormRequest
     {
         $booking = $this->route('booking');
 
-        return $booking ? ($this->user()?->can('manage-booking', $booking) ?? false) : $this->user() !== null;
+        return $booking ? $this->user()?->can('manage-booking', $booking) ?? false : $this->user() !== null;
     }
 
     public function rules(): array

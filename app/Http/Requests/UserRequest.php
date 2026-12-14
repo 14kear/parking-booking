@@ -25,9 +25,21 @@ class UserRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'email', 'max:255', Rule::unique('users')->ignore($this->route('user'))],
+            'email' => [
+                'required',
+                'string',
+                'email',
+                'max:255',
+                Rule::unique('users')->ignore($this->route('user')),
+            ],
             'role' => ['required', Rule::in(array_keys(User::ROLES))],
-            'password' => [$this->route('user') ? 'nullable' : 'required', 'string', 'min:8', new PasswordLength, 'confirmed'],
+            'password' => [
+                $this->route('user') ? 'nullable' : 'required',
+                'string',
+                'min:8',
+                new PasswordLength,
+                'confirmed',
+            ],
         ];
     }
 }

@@ -17,7 +17,11 @@ class BookingFormTest extends TestCase
     {
         $vehicle = Vehicle::factory()->create();
         $space = ParkingSpace::factory()->create(['number' => 'FREE']);
-        $accessible = ParkingSpace::factory()->create(['parking_id' => $space->parking_id, 'number' => 'ACCESS', 'is_accessible' => true]);
+        $accessible = ParkingSpace::factory()->create([
+            'parking_id' => $space->parking_id,
+            'number' => 'ACCESS',
+            'is_accessible' => true,
+        ]);
         $busy = ParkingSpace::factory()->create(['parking_id' => $space->parking_id, 'number' => 'BUSY']);
         $otherVehicle = Vehicle::factory()->create();
         Booking::factory()->create(['parking_space_id' => $busy->id, 'vehicle_id' => $otherVehicle->id]);
@@ -25,11 +29,17 @@ class BookingFormTest extends TestCase
         $this->actingAs($vehicle->user);
         $this->get(route('map', $space->parking))->assertOk()->assertSeeLivewire(ParkingMap::class);
         $form = Livewire::test(BookingForm::class)
-            ->set('parkingId', (string) $space->parking_id)->set('vehicleId', (string) $vehicle->id)
-            ->set('startsAt', $data['starts_at'])->set('endsAt', $data['ends_at'])
-            ->assertSee('Место FREE')->assertDontSee('Место BUSY')->assertDontSee('Место ACCESS')
-            ->set('parkingSpaceId', (string) $space->id)->assertSee('Итого: 120.00 ₽');
-        $form->set('startsAt', now(config('parking.timezone'))->addDays(2)->format('Y-m-d\TH:i'))
+            ->set('parkingId', (string) $space->parking_id)
+            ->set('vehicleId', (string) $vehicle->id)
+            ->set('startsAt', $data['starts_at'])
+            ->set('endsAt', $data['ends_at'])
+            ->assertSee('Место FREE')
+            ->assertDontSee('Место BUSY')
+            ->assertDontSee('Место ACCESS')
+            ->set('parkingSpaceId', (string) $space->id)
+            ->assertSee('Итого: 120.00 ₽');
+        $form
+            ->set('startsAt', now(config('parking.timezone'))->addDays(2)->format('Y-m-d\TH:i'))
             ->assertSet('parkingSpaceId', '')
             ->set('endsAt', now(config('parking.timezone'))->addDays(2)->addHour()->format('Y-m-d\TH:i'))
             ->assertSee('Место BUSY');
@@ -45,8 +55,11 @@ class BookingFormTest extends TestCase
         $this->actingAs(User::factory()->create());
         Livewire::test(BookingForm::class)->assertSee('Сначала добавьте автомобиль');
         $own = Vehicle::factory()->create(['user_id' => auth()->id()]);
-        Livewire::test(BookingForm::class)->set('parkingId', (string) $space->parking_id)
-            ->set('vehicleId', (string) $other->id)->assertDontSee('Место '.$space->number)->assertDontSee($other->plate);
+        Livewire::test(BookingForm::class)
+            ->set('parkingId', (string) $space->parking_id)
+            ->set('vehicleId', (string) $other->id)
+            ->assertDontSee('Место '.$space->number)
+            ->assertDontSee($other->plate);
     }
 
     public function test_livewire_edit_rechecks_booking_owner(): void

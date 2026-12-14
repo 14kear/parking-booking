@@ -17,9 +17,19 @@ class User extends Authenticatable
 
     protected $attributes = ['resident_status' => 'none'];
 
-    public const ROLES = ['admin' => 'Администратор', 'manager' => 'Менеджер', 'client' => 'Клиент', 'employee' => 'Сотрудник услуг'];
+    public const ROLES = [
+        'admin' => 'Администратор',
+        'manager' => 'Менеджер',
+        'client' => 'Клиент',
+        'employee' => 'Сотрудник услуг',
+    ];
 
-    public const VERIFICATIONS = ['none' => 'Не запрошен', 'pending' => 'Ожидает проверки', 'approved' => 'Подтверждён', 'rejected' => 'Отклонён'];
+    public const VERIFICATIONS = [
+        'none' => 'Не запрошен',
+        'pending' => 'Ожидает проверки',
+        'approved' => 'Подтверждён',
+        'rejected' => 'Отклонён',
+    ];
 
     protected function casts(): array
     {
@@ -28,18 +38,20 @@ class User extends Authenticatable
 
     public function discountFor(object $settings): int
     {
-        if ($this->resident_status !== 'approved') {
+        if ($this->role !== 'client') {
             return 0;
         }
-        $sameCity = mb_strtolower($this->city) === mb_strtolower($settings->city);
-        $sameCountry = mb_strtolower($this->country) === mb_strtolower($settings->country);
+        $resident =
+            $this->resident_status === 'approved' &&
+            mb_strtolower((string) $this->city) === mb_strtolower($settings->city) &&
+            mb_strtolower((string) $this->country) === mb_strtolower($settings->country);
 
-        return $sameCity && $sameCountry ? $settings->discount : 0;
+        return max((int) $this->personal_discount, $resident ? $settings->discount : 0);
     }
 
-    public function isStaff(): bool
+    public function isManager(): bool
     {
-        return in_array($this->role, ['admin', 'manager'], true);
+        return $this->role === 'manager';
     }
 
     public function vehicles(): HasMany

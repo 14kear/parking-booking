@@ -13,7 +13,6 @@ abstract class TestCase extends BaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        // createApplication() уже проверил имя отдельной тестовой базы.
         $this->artisan('migrate:fresh')->assertSuccessful();
     }
 

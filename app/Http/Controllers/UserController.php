@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\UserRequest;
 use App\Models\ServiceOrder;
+use App\Models\Shift;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -15,7 +16,7 @@ class UserController extends Controller
 {
     public function index(Request $request): View
     {
-        $query = User::withCount(['vehicles', 'bookings']);
+        $query = User::query();
         if ($request->boolean('employees')) {
             $query->where('role', 'employee');
         }
@@ -45,16 +46,25 @@ class UserController extends Controller
     public function update(UserRequest $request, User $user): RedirectResponse
     {
         DB::transaction(function () use ($request, $user) {
-            // Два администратора не должны одновременно снять роль друг у друга.
-            User::where('role', 'admin')->orderBy('id')->lockForUpdate()->get(['id']);
+            User::where('role', 'admin')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get(['id']);
             abort_unless($request->user()->fresh()?->role === 'admin', 403);
             $user = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
             $role = $request->validated('role');
             if ($user->role === 'admin' && $role !== 'admin' && User::where('role', 'admin')->count() <= 1) {
-                throw ValidationException::withMessages(['role' => 'В системе должен остаться хотя бы один администратор']);
+                throw ValidationException::withMessages([
+                    'role' => 'В системе должен остаться хотя бы один администратор',
+                ]);
             }
-            if ($user->role === 'employee' && $role !== 'employee' && ServiceOrder::where('employee_id', $user->id)->whereNotIn('status', ['done', 'cancelled'])->exists()) {
-                throw ValidationException::withMessages(['role' => 'Сначала завершите или переназначьте задания сотрудника']);
+            if ($user->role === 'employee' && $role !== 'employee') {
+                if (ServiceOrder::active()->where('employee_id', $user->id)->exists()) {
+                    throw ValidationException::withMessages([
+                        'role' => 'Сначала завершите или переназначьте задания сотрудника',
+                    ]);
+                }
+                $this->checkShifts($user);
             }
             $user->fill($request->safe()->only(['name', 'email']));
             $user->role = $role;
@@ -67,32 +77,53 @@ class UserController extends Controller
             }
         }, 3);
 
-        return to_route($request->user()->fresh()->role === 'admin' ? 'users.index' : 'parkings.index')->with('success', 'Пользователь обновлён');
+        return to_route($request->user()->fresh()->role === 'admin' ? 'users.index' : 'home')->with(
+            'success',
+            'Пользователь обновлён',
+        );
     }
 
     public function destroy(Request $request, User $user): RedirectResponse
     {
         DB::transaction(function () use ($request, $user) {
-            // Два администратора не должны одновременно снять роль друг у друга.
-            User::where('role', 'admin')->orderBy('id')->lockForUpdate()->get(['id']);
+            User::where('role', 'admin')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get(['id']);
             abort_unless($request->user()->fresh()?->role === 'admin', 403);
             $user = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
             if ($request->user()->id === $user->id) {
                 throw ValidationException::withMessages(['user' => 'Нельзя удалить собственный аккаунт']);
             }
             if ($user->role === 'admin' && User::where('role', 'admin')->count() <= 1) {
-                throw ValidationException::withMessages(['user' => 'Нельзя удалить последнего администратора']);
+                throw ValidationException::withMessages([
+                    'user' => 'Нельзя удалить последнего администратора',
+                ]);
             }
             if ($user->vehicles()->exists() || $user->bookings()->exists()) {
-                throw ValidationException::withMessages(['user' => 'Пользователь связан с автомобилями или бронями. Сначала удалите зависимые записи']);
+                throw ValidationException::withMessages([
+                    'user' => 'Пользователь связан с автомобилями или бронями. Сначала удалите зависимые записи',
+                ]);
             }
+            $this->checkShifts($user);
             if (ServiceOrder::where('employee_id', $user->id)->exists()) {
-                throw ValidationException::withMessages(['user' => 'Сотрудник связан с историей заказов услуг']);
+                throw ValidationException::withMessages([
+                    'user' => 'Сотрудник связан с историей заказов услуг',
+                ]);
             }
             DB::table('sessions')->where('user_id', $user->id)->delete();
             $user->delete();
         }, 3);
 
         return to_route('users.index')->with('success', 'Пользователь удалён');
+    }
+
+    private function checkShifts(User $user): void
+    {
+        if (Shift::where('employee_id', $user->id)->where('ends_at', '>', now())->exists()) {
+            throw ValidationException::withMessages([
+                'role' => 'Сначала освободите сотрудника от текущих и будущих смен',
+            ]);
+        }
     }
 }
